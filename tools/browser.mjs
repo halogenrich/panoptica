@@ -7,7 +7,7 @@
 import { chromium, devices, webkit } from 'playwright';
 import { spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { zipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
@@ -1123,20 +1123,12 @@ try {
         await page.locator('.ov-stat').filter({ hasText: 'Best device so far' }).waitFor();
         await page.getByRole('heading', { name: 'Lines of research' }).waitFor();
         await shot('overview-progress.png');
+        // 0.61.2: two slides of the lines (checked with lines in the 0.61.2 step); here, before any line, both say so
         await page.getByRole('button', { name: 'Export for a presentation' }).click();
         const dlg = page.locator('.pe');
         await dlg.locator('.pe-preview svg').first().waitFor();
-        // PCE alone by default, then all four; the choice is remembered
-        await dlg.locator('.pe-preview [aria-label="Box plots of pce"]').waitFor();
-        await dlg.getByRole('tab', { name: 'All four' }).click();
-        await dlg.locator('.pe-preview [aria-label="Box plots of jsc, ff, voc, pce"]').waitFor();
-        await shot('overview-export-all.png');
-        await dlg.getByRole('tab', { name: 'Voc' }).click();
-        await dlg.locator('.pe-preview [aria-label="Box plots of voc"]').waitFor();
-        await shot('overview-export-voc.png');
-        await page.getByRole('button', { name: 'Close', exact: true }).click();
-        await page.getByRole('button', { name: 'Export for a presentation' }).click();
-        await page.locator('.pe-preview [aria-label="Box plots of voc"]').waitFor();
+        expect((await dlg.locator('.pe-preview').count()) === 2, 'the export has not two slides');
+        await dlg.locator('.pe-preview').nth(1).getByText('No batch in a line has a working device yet.').waitFor();
         await page.getByRole('button', { name: 'Close', exact: true }).click();
       } else await page.locator('.ov-more summary').filter({ hasText: 'Equipment time' }).waitFor();
       if (!CORE && process.env.SHOTS) {
@@ -1311,6 +1303,164 @@ try {
           'the branch chosen does not continue the line',
         );
         await page.keyboard.press('Escape');
+      },
+    );
+
+  if (!CORE)
+    await step(
+      'whose things a list shows; a pixel left out by right-click; the two slides of the lines and their PowerPoint; the lines as the lab screen’s fourth screen (0.61.2)',
+      async () => {
+        const shot = async (name, full = true) => {
+          if (process.env.SHOTS) await page.screenshot({ path: join(root, 'out', name), fullPage: full });
+        };
+        // another person who makes things: Grace (accepted in the Overview step) chooses her password and saves a shared stack
+        const grace = (await api('GET', '/users')).j.find((u) => u.email === 'grace@lab.example');
+        expect(!!grace, 'Grace is not an account');
+        const gc = await browser.newContext();
+        const set = await gc.request.post(base + '/api/login/set', {
+          data: { username: grace.username, birthDate: '2000-01-02', password: 'Grace-Hopper-1952!' },
+        });
+        expect(set.ok(), 'Grace could not choose her password: ' + (await set.text()));
+        const gs = await gc.request.post(base + '/api/presets', {
+          data: { segment: 'stk', name: 'Grace stack', visibility: 'shared', data: { arch: 'p-i-n', sl: [] } },
+        });
+        expect(gs.ok(), 'Grace’s stack was not saved');
+        await gc.close();
+        // Stacks: the person filter, Everyone at first; only You hides Grace's; kept after a reload; Everyone again
+        await page.evaluate(() => localStorage.removeItem('psc-people-preset-stk'));
+        await nav('Stacks');
+        const people = page.locator('.people-btn');
+        await people.getByText('Everyone').waitFor();
+        await page.locator('.pcard-name', { hasText: 'Grace stack' }).waitFor();
+        await page.locator('.pcard', { hasText: 'Grace stack' }).getByText(grace.name).waitFor();
+        await people.click();
+        const menu = page.locator('.people-menu');
+        expect(
+          (await menu.locator('.chip').first().innerText()).startsWith('You'),
+          'the signed-in person is not first in the menu',
+        );
+        await menu.locator('.chip', { hasText: 'You' }).click();
+        await page.locator('.pcard-name', { hasText: 'Grace stack' }).waitFor({ state: 'detached' });
+        await people.getByText('You').waitFor();
+        await shot('people-filter.png', false);
+        await page.keyboard.press('Escape');
+        await page.reload();
+        await page.locator('.people-btn').getByText('You').waitFor();
+        expect(!(await page.locator('.pcard-name', { hasText: 'Grace stack' }).count()), 'the choice was not kept');
+        await page.locator('.people-btn').click();
+        await page.locator('.people-menu').getByRole('button', { name: 'Everyone' }).click();
+        await page.locator('.pcard-name', { hasText: 'Grace stack' }).waitFor();
+        await page.keyboard.press('Escape');
+        // J–V: right-click a pixel of the drawing leaves it out, again brings it back
+        const sets = (await api('GET', '/iv')).j;
+        const lineSet = (sets.sets ?? sets).find((x) => x.name === 'Line batch 1 J–V');
+        await page.evaluate((id) => (location.hash = '#/iv/' + id), lineSet.id);
+        const px = page.locator('g.px').first();
+        await px.waitFor();
+        await px.click({ button: 'right' });
+        await page.locator('g.px.out').first().waitFor();
+        expect(
+          (await api('GET', '/iv/' + lineSet.id)).j.curves.every((c) => c.use === false),
+          'the pixel’s curves are not left out',
+        );
+        await shot('pixel-left-out.png', false);
+        await page.locator('g.px').first().click({ button: 'right' });
+        await page.locator('g.px.out').waitFor({ state: 'detached' });
+        expect(
+          (await api('GET', '/iv/' + lineSet.id)).j.curves.every((c) => c.use === null),
+          'the pixel did not come back',
+        );
+        // My progress › Export for a presentation: slide 1 with the lines and their best curves, slide 2 compared
+        await page.evaluate(() => {
+          for (const k of ['psc-slides-jv', 'psc-slides-batches', 'psc-slides-avg', 'psc-slides-box'])
+            localStorage.removeItem(k);
+        });
+        await nav('My progress');
+        await page.getByRole('button', { name: 'Export for a presentation' }).click();
+        const dlg = page.locator('.pe');
+        const s1 = dlg.locator('.pe-preview').nth(0),
+          s2 = dlg.locator('.pe-preview').nth(1);
+        await s1.locator('svg.jv-figure').first().waitFor();
+        expect((await s1.locator('svg.jv-figure').count()) === 1, 'One plot draws more than one J–V figure');
+        await dlg.getByRole('tab', { name: 'Separate plots' }).click();
+        await s1.locator('svg.jv-figure').nth(1).waitFor();
+        const lineCount = (await api('GET', '/dashboard/person/' + (await api('GET', '/me')).j.id)).j.m.devices.lines
+          .length;
+        expect(
+          (await s1.locator('svg.jv-figure').count()) === Math.min(6, lineCount),
+          'Separate plots does not draw one J–V figure per line',
+        );
+        await s2.getByText('Line batch 1', { exact: true }).waitFor();
+        await s2.getByText(/^Median ± SD of the counted pixels/).waitFor();
+        await shot('slides-lines.png');
+        await dlg.getByRole('tab', { name: 'Latest batch' }).click();
+        await s2.getByText('Line batch 1', { exact: true }).waitFor({ state: 'detached' });
+        await dlg.getByRole('tab', { name: 'Mean' }).click();
+        await s2.getByText(/^Mean ± SD of the counted pixels/).waitFor();
+        await shot('slides-lines-latest.png');
+        if (process.env.SHOTS) {
+          await s1.screenshot({ path: join(root, 'out', 'slide-1.png') });
+          await s2.screenshot({ path: join(root, 'out', 'slide-2.png') });
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.waitForTimeout(200);
+          await shot('slides-390.png', false);
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await shot('slides-390-dark.png', false);
+          await page.emulateMedia({ colorScheme: 'light' });
+          await page.setViewportSize({ width: 1400, height: 900 });
+        }
+        // PowerPoint: two slides, each figure a picture, the title a text box
+        const [dl] = await Promise.all([
+          page.waitForEvent('download'),
+          dlg.getByRole('button', { name: 'PowerPoint' }).click(),
+        ]);
+        expect(dl.suggestedFilename().endsWith('.pptx'), 'the PowerPoint file is not a .pptx');
+        const zip = unzipSync(new Uint8Array(readFileSync(await dl.path())));
+        const slide1 = new TextDecoder().decode(zip['ppt/slides/slide1.xml'] ?? new Uint8Array());
+        expect(
+          !!zip['ppt/slides/slide2.xml'] && !!zip['ppt/presentation.xml'],
+          'the PowerPoint file has no two slides',
+        );
+        expect(
+          Object.keys(zip).filter((k) => k.startsWith('ppt/media/')).length >= 5 &&
+            (slide1.match(/<p:pic>/g) ?? []).length >= 3 &&
+            slide1.includes('<a:t>') &&
+            slide1.includes('txBox="1"'),
+          'the slides’ parts are not pictures with the title as text',
+        );
+        if (process.env.SHOTS)
+          writeFileSync(join(root, 'out', 'lines-of-research.pptx'), readFileSync(await dl.path()));
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        // Display mode: the fourth screen is turned on and shows the line picked
+        await page.evaluate(() => (window.location.hash = '#/users'));
+        await page.getByRole('tab', { name: 'Display mode', exact: true }).click();
+        const fourth = page.locator('.chips[aria-label="Screens to show"] .chip', { hasText: 'Lines of research' });
+        await fourth.click();
+        await page.locator('.screen-lines').waitFor();
+        const offered = page.locator('.screen-lines .chip');
+        await offered.first().waitFor();
+        await page.locator('.screen-lines').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(250);
+        await shot('screen-lines-settings.png', false);
+        const was = (await api('GET', '/screen/settings')).j.pages;
+        expect(was.includes(4), 'the fourth screen was not saved');
+        await api('PUT', '/screen/settings', { pages: [4] });
+        await nav('Display mode');
+        await page.locator('.ls-p4').waitFor();
+        await page.locator('.ls-lines svg').waitFor();
+        await page.locator('.ls-lbest-list li').first().waitFor();
+        if (process.env.SHOTS) {
+          await page.setViewportSize({ width: 1920, height: 1080 });
+          await page.waitForTimeout(300);
+          await shot('screen-4.png', false);
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await shot('screen-4-dark.png', false);
+          await page.emulateMedia({ colorScheme: 'light' });
+          await page.setViewportSize({ width: 1400, height: 900 });
+        }
+        await page.mouse.move(40, 40); // the button shows while the pointer moves
+        await page.getByRole('button', { name: 'Back to PANOPTICA' }).click();
+        await api('PUT', '/screen/settings', { pages: was.filter((x) => x !== 4) });
       },
     );
 

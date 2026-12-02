@@ -12,6 +12,7 @@ import { trashed, useRefresh } from '@web/lib/trash';
 import Comments, { useCommentCount } from '@web/lib/Comments';
 import { Picker } from '@web/views/Picker';
 import { LineEdit, type LineMeta } from '../views/overview/lines';
+import { usePeople } from '@web/lib/People';
 const CommentsLabel = ({ id }: { id: number }) => {
   const n = useCommentCount('preset', id);
   return <>Comments{n ? ` (${n})` : ''}</>;
@@ -97,7 +98,7 @@ export default function Library({
     canDesign = useCanDesign(),
     toast = useToast();
   const [rows, setRows] = useState<Row[] | null>(null),
-    [scope, setScope] = useState<'all' | 'mine' | 'shared'>('all'),
+    [scope, setScope] = useState<'all' | 'shared'>('all'),
     [q, setQ] = useState('');
   const [layout, setLayout] = useLayout();
   const [open, setOpen] = useState<Open | null>(openId ? { id: openId } : null);
@@ -114,9 +115,12 @@ export default function Library({
     if (openId) setOpen({ id: openId });
   }, [openId]);
 
+  // whose things show (0.61.2): replaces the Mine choice (pick only You)
+  const people = usePeople('preset-' + kind.segment, rows);
   const shown = (rows ?? []).filter(
     (r) =>
-      (scope === 'all' || (scope === 'mine' ? r.mine : r.visibility === 'shared')) &&
+      (scope === 'all' || r.visibility === 'shared') &&
+      people.filter(r) &&
       r.name.toLowerCase().includes(q.toLowerCase()),
   );
   const design = isDesign(kind),
@@ -132,13 +136,13 @@ export default function Library({
             value={scope}
             opts={[
               ['all', 'All'],
-              ['mine', 'Mine'],
               ['shared', 'Shared'],
             ]}
             on={setScope}
             small
           />
         )}
+        {people.node}
         <input
           className="lib-search"
           type="search"
@@ -181,7 +185,12 @@ export default function Library({
             }
           />
         ) : (
-          <Empty title="Nothing matches" text="Change the filter or the search text." />
+          <Empty
+            title="Nothing matches"
+            text={
+              people.narrowed ? 'Show everyone, or change the search text.' : 'Change the filter or the search text.'
+            }
+          />
         )
       ) : layout === 'cards' ? (
         <div className="cards">

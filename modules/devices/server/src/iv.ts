@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { ivMetrics, sweepDir } from '@psc/devices';
 import { classifySet, markShortsInSet } from './ivdata.js';
-import { IvCurvePatch, IvSetIn, IvSetPatch } from '@psc/devices/schema';
+import { IvCurvePatch, IvPixelPatch, IvSetIn, IvSetPatch } from '@psc/devices/schema';
 import { checkRecord } from './notices.js';
 import { canSee, db, mayOpenProgress, tx } from '@psc/server/api';
 
@@ -266,6 +266,20 @@ export function registerIv(app: FastifyInstance, auth: (admin?: boolean) => any,
     if (!p.success) return bad(reply, p);
     db.prepare('UPDATE iv_curves SET use=? WHERE id=?').run(p.data.use === null ? null : p.data.use ? 1 : 0, c.id);
     return { ok: true };
+  });
+
+  // Right-click (long press on a phone) on a pixel of the drawing (0.61.2): every curve of that pixel excluded, or back to auto
+  app.patch('/api/iv/:id/pixel', { preHandler: auth() }, async (req: any, reply) => {
+    const s = setRow(+req.params.id);
+    if (!s || !canSee(req.user, s)) return reply.code(404).send({ error: 'not found' });
+    if (!editable(req.user, s)) return reply.code(403).send({ error: 'not your measurement' });
+    const p = IvPixelPatch.safeParse(req.body);
+    if (!p.success) return bad(reply, p);
+    const r = db
+      .prepare('UPDATE iv_curves SET use=? WHERE set_id=? AND sample=? AND substrate=? AND pixel=?')
+      .run(p.data.out ? 0 : null, s.id, p.data.sample, p.data.substrate, p.data.pixel);
+    if (!r.changes) return reply.code(404).send({ error: 'no such pixel' });
+    return { ok: true, curves: Number(r.changes) };
   });
 
   app.delete('/api/iv/:id', { preHandler: auth() }, async (req: any, reply) => {

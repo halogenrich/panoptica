@@ -2,6 +2,13 @@
 
 Each section becomes the notes of its GitHub release (the release workflow takes the section whose heading starts with the version).
 
+## 0.61.2 (2026-12-02)
+
+- **Whose things show**: recipes, stacks, designs, batches, J–V measurements, lifetime runs and comparisons have a button beside their filters with one toggle per person who made something there, you first. Pick people to show only theirs; **Everyone** shows all again. The choice is kept per list in this browser. Every card and row names its owner. The **Mine** choice on recipes, stacks and designs is now **You** in that button.
+- **Leave a pixel out from the drawing**: right-click a pixel of a J–V measurement (a long press on a phone) to leave it out of plots and statistics; it is faded and struck through. Right-click it again to bring it back. Only the measurement's owner, or an admin, can.
+- **Export for a presentation** (My progress and Students) now makes two slides of the lines of research. Slide 1: the lines and the J–V curve of each line's best device, on one plot or separate plots. Slide 2: box plots comparing the lines, from every batch of each line or only the latest, and a table of each batch's median or mean ± SD. Each slide downloads as PNG, and both as a **PowerPoint** file whose figures, table and chart are pictures you can move, with the title as text. A comparison's slide also downloads as PowerPoint.
+- **Display mode, a fourth screen: Lines of research.** Turn it on under Show and pick the lines it shows (until then, the three measured most recently). It shows shared batches only, and each line's best device with its J–V curve, PCE, person and batch.
+
 ## 0.61.1 (2026-12-02)
 
 - **Overview**: switching from Week to Month opens the month of the week shown (this month on this week). It went back a month when the week began in the month before; a remembered Month could open last month too.

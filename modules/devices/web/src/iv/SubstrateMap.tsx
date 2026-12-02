@@ -93,6 +93,7 @@ export function SubstrateMap({
   onSelect,
   bestDevice,
   mark,
+  onOut,
 }: {
   set: IvSetFull;
   sample: string;
@@ -106,7 +107,13 @@ export function SubstrateMap({
   bestDevice?: boolean;
   /** Colour of a pixel picked for comparison (Shift-click), drawn as a thick outline. */
   mark?: (pixel: string) => string | undefined;
+  /** Right-click or long press: leave the pixel out, or bring it back (0.61.2). Only on measurements the person may change. */
+  onOut?: (pixel: string) => void;
 }) {
+  // a long press on a touch screen does what a right-click does; Android also sends contextmenu (and the tap a click) after it,
+  // so those are ignored for a moment after a long press
+  const press = useRef<{ t: number; long: number }>({ t: 0, long: 0 });
+  const justPressed = () => Date.now() - press.current.long < 900;
   const curves = set.curves.filter((c) => c.sample === sample && c.substrate === substrate),
     devInfo = set.devices?.[`${sample}|${substrate}`],
     dirs: Dir[] = dir === 'both' ? ['rev', 'fwd'] : [dir];
@@ -183,10 +190,11 @@ export function SubstrateMap({
           : (one(dir) ?? one(dir === 'rev' ? 'fwd' : 'rev'));
     const st = c?.m.status ?? 'dead',
       col = st === 'ok' ? pceFill(c!.m.pce, max) : STATUS_FILL[st],
-      counted = c ? inStats(c, set.curves) : false;
+      counted = c ? inStats(c, set.curves) : false,
+      out = pc.length > 0 && pc.every((x) => x.use === false);
     // the % sign is in the legend: more room for the number
     const val = dir === 'both' ? pair(p) : st === 'ok' ? fmt(c!.m.pce, 1) : STATUS_FILL[st].text;
-    const aria = `Pixel ${p}: ${st === 'ok' ? `PCE ${fmt(c!.m.pce, 2)} %` : st === 'dead' ? 'dead' : 'short circuit'}${counted ? '' : st === 'ok' ? ', not in statistics' : ''}`;
+    const aria = `Pixel ${p}: ${st === 'ok' ? `PCE ${fmt(c!.m.pce, 2)} %` : st === 'dead' ? 'dead' : 'short circuit'}${out ? ', left out' : counted ? '' : st === 'ok' ? ', not in statistics' : ''}`;
     const gp = dev.px.get(p)!,
       [cx, cy] = gp.at;
     return (
@@ -197,12 +205,35 @@ export function SubstrateMap({
         aria-label={aria + (bestPx === p ? ', best pixel' : '')}
         aria-pressed={sel === p}
         className={
-          'px' + (sel === p ? ' sel' : '') + (!counted && st === 'ok' ? ' off' : '') + (bestPx === p ? ' best' : '')
+          'px' +
+          (sel === p ? ' sel' : '') +
+          (!counted && st === 'ok' ? ' off' : '') +
+          (out ? ' out' : '') +
+          (bestPx === p ? ' best' : '')
         }
         onMouseDown={(e) => {
           if (e.shiftKey) e.preventDefault(); /* Shift-click picks, it does not select text */
         }}
-        onClick={(e) => onSelect(p, e.shiftKey)}
+        onContextMenu={(e) => {
+          if (!onOut) return;
+          e.preventDefault();
+          if (!justPressed()) onOut(p);
+        }}
+        onPointerDown={(e) => {
+          if (!onOut || e.pointerType === 'mouse') return;
+          press.current.t = window.setTimeout(() => {
+            press.current.long = Date.now();
+            onOut(p);
+            navigator.vibrate?.(10);
+          }, 550);
+        }}
+        onPointerUp={() => clearTimeout(press.current.t)}
+        onPointerLeave={() => clearTimeout(press.current.t)}
+        onPointerCancel={() => clearTimeout(press.current.t)}
+        onClick={(e) => {
+          if (justPressed()) return; // the tap that ended a long press
+          onSelect(p, e.shiftKey);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -311,9 +342,25 @@ export function SubstrateMap({
               ),
             );
           })()}
+        {out &&
+          (() => {
+            const xs = gp.shape.map((q) => q[0]),
+              ys = gp.shape.map((q) => q[1]);
+            return (
+              <line
+                x1={Math.min(...xs)}
+                y1={Math.max(...ys)}
+                x2={Math.max(...xs)}
+                y2={Math.min(...ys)}
+                className="px-strike"
+                vectorEffect="non-scaling-stroke"
+              />
+            );
+          })()}
         <title>
           {aria}
           {mark?.(p) ? ' (in the comparison)' : ''}
+          {onOut ? (out ? ' · right-click to bring it back' : ' · right-click to leave it out') : ''}
         </title>
       </g>
     );
@@ -611,6 +658,16 @@ export function SampleMaps({
     }
     setSel(sel?.sub === sub && sel.px === px ? null : { sub, px });
   };
+  const [err, setErr] = useState('');
+  /** Leave a pixel out of plots and statistics, or bring it back to the automatic choice (0.61.2). */
+  const leaveOut = (sub: string, px: string) => {
+    const pc = set.curves.filter((c) => c.sample === sample && c.substrate === sub && c.pixel === px),
+      out = !pc.every((c) => c.use === false);
+    setErr('');
+    api(`/iv/${set.id}/pixel`, 'PATCH', { sample, substrate: sub, pixel: px, out })
+      .then(() => pc.forEach((c) => onCurve({ ...c, use: out ? false : null })))
+      .catch((e) => setErr(e.message));
+  };
   useEffect(() => {
     let on = true;
     cellGeom(link).then((g) => on && setGeom(g));
@@ -649,9 +706,11 @@ export function SampleMaps({
             sel={sel?.sub === s ? sel.px : null}
             onSelect={(px, shift) => pick(s, px, shift)}
             mark={cmp ? (px) => cmp.colorOf(keyOf(s, px)) : undefined}
+            onOut={set.editable ? (px) => leaveOut(s, px) : undefined}
           />
         ))}
       </div>
+      {err && <p className="err">{err}</p>}
       {sel && (
         <PixelPanel
           set={set}

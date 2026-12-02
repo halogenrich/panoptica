@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@web/api';
 import { trashed, useRefresh } from '@web/lib/trash';
 import { Badge, Empty, LayoutToggle, Seg, fmtDate, useLayout } from '@web/lib/ui';
+import { usePeople } from '@web/lib/People';
 import { type BoxGroup } from './charts';
 import { BoxPanel, OutlierToggle, TITLES, combinePanels, commonLogoSpot, lighter, useOutliers } from './BoxFigure';
 import { useFigureSettings, useLogoChoice } from '@web/lib/figure';
@@ -76,19 +77,22 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
     load();
   }, []);
   useRefresh(load, ['iv']);
-  const mine = (rows ?? []).filter((r) => (r.kind === 'lifetime') === life);
-  const shown = mine.filter((r) =>
-    (
-      r.name +
-      ' ' +
-      r.samples.join(' ') +
-      ' ' +
-      Object.values(r.links)
-        .map((l) => l?.label ?? '')
-        .join(' ')
-    )
-      .toLowerCase()
-      .includes(q.toLowerCase()),
+  const mine = (rows ?? []).filter((r) => (r.kind === 'lifetime') === life),
+    people = usePeople(life ? 'lifetime' : 'iv', rows && mine);
+  const shown = mine.filter(
+    (r) =>
+      people.filter(r) &&
+      (
+        r.name +
+        ' ' +
+        r.samples.join(' ') +
+        ' ' +
+        Object.values(r.links)
+          .map((l) => l?.label ?? '')
+          .join(' ')
+      )
+        .toLowerCase()
+        .includes(q.toLowerCase()),
   );
   return (
     <>
@@ -104,6 +108,7 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
             ]}
           />
         )}
+        {tab === 'list' && people.node}
         {tab === 'list' && (
           <input
             className="lib-search"
@@ -135,7 +140,9 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
           title={mine.length ? 'Nothing matches' : life ? 'No lifetime runs yet' : 'No J–V measurements yet'}
           text={
             mine.length
-              ? 'Change the search text.'
+              ? people.narrowed
+                ? 'Show everyone, or change the search text.'
+                : 'Change the search text.'
               : life
                 ? 'Use Import measurements and drop the lifetime run folder the J–V system saved (or a .zip of it).'
                 : 'Use Import measurements and drop the folder the J–V system saved (or a .zip of it).'
@@ -151,6 +158,7 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
                 <th className="num">Best PCE (%)</th>
                 <th className="num">Substrates</th>
                 <th className="num">Working curves</th>
+                <th>Owner</th>
                 <th />
                 <th>Date</th>
               </tr>
@@ -165,6 +173,7 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
                   <td className="num">{r.best ? r.best.toFixed(1) : '—'}</td>
                   <td className="num">{r.substrates}</td>
                   <td className="num">{r.working}</td>
+                  <td>{r.mine ? 'You' : r.owner}</td>
                   <td>{r.visibility === 'shared' && <Badge>Shared</Badge>}</td>
                   <td className="mut">{fdate(r.date)}</td>
                 </tr>
@@ -202,6 +211,7 @@ function List({ onOpen, mode }: { onOpen: (id: number) => void; mode: 'jv' | 'li
                       <span>{r.working} working curves</span>
                     </>
                   )}
+                  <span>{r.mine ? 'You' : r.owner}</span>
                   {r.visibility === 'shared' && <Badge>Shared</Badge>}
                   <span>{fdate(r.date)}</span>
                 </div>
@@ -270,7 +280,8 @@ function Detail({ id, onBack, back }: { id: number; onBack: () => void; back: st
     api('/iv/' + id, 'PATCH', p)
       .then(load)
       .catch((e) => setMsg(e.message));
-  const onCurve = (c: Curve) => setS({ ...s, curves: s.curves.map((x) => (x.id === c.id ? c : x)) });
+  // functional: leaving a pixel out (0.61.2) changes several curves in a row
+  const onCurve = (c: Curve) => setS((x) => x && { ...x, curves: x.curves.map((y) => (y.id === c.id ? c : y)) });
   // cells and statistics of a lifetime run show its first reading (the later ones are under Lifetime)
   const life = s.kind === 'lifetime',
     sv = life ? { ...s, curves: s.curves.filter((c) => c.kind !== 'life') } : s;
@@ -350,6 +361,7 @@ function Detail({ id, onBack, back }: { id: number; onBack: () => void; back: st
             PCE in % (darker = higher){dir === 'both' ? ', backward / forward' : ''} <i className="k-dead" />
             dead <i className="k-short" />
             short (in either direction) · click a pixel for its curves, Shift-click to compare pixels
+            {s.editable ? ', right-click (long press on a phone) to leave it out or bring it back' : ''}
           </span>
         )}
       </div>

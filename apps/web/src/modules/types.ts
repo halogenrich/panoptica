@@ -131,6 +131,15 @@ export type WebModule = {
   screen?: FC<{ m: any; logo: string }>;
   /** the second page's top right (0.60.2): the week's best devices */
   screenTop?: FC<{ m: any }>;
+  /**
+   * a fourth screen of its own (0.61.2: Electronic Devices' lines of research): its name under Display mode › Show, the screen
+   * from what its server part sent, and the choice of what it shows (ids an admin picks; null: the module's default)
+   */
+  screenPage?: {
+    label: string;
+    Page: FC<{ m: any }>;
+    Settings?: FC<{ value: number[] | null; on: (v: number[] | null) => void }>;
+  };
   /** its place in the phone layout (0.55): a tab in the bottom bar, its part of Today, where its notifications open */
   phone?: { tab?: PhoneTab; Today?: FC<PhoneProps>; views?: Record<string, string> };
 };

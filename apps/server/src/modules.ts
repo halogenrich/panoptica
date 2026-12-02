@@ -116,6 +116,9 @@ export type OverviewPart = {
   person(userId: number): Record<string, unknown>;
 };
 
+/** What the lab screen's settings tell a module's part (0.61.2): the screens shown, the lines an admin picked for the fourth. */
+export type ScreenOpts = { pages: number[]; lines: number[] | null };
+
 export type Module = {
   id: string;
   /** what people call it (the licence page) */
@@ -126,7 +129,7 @@ export type Module = {
   uses?: UseReport;
   overview?: OverviewPart;
   /** its part of the lab screen's second page (0.59: Electronic Devices' best device of the week); null: nothing to show */
-  screen?(): Record<string, unknown> | null;
+  screen?(opts: ScreenOpts): Record<string, unknown> | null;
   /** permissions a tag can give besides the core's (0.58: Electronic Devices' "designs"); the module checks them itself */
   perms?: string[];
   /**

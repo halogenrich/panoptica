@@ -1,7 +1,8 @@
 import { db } from '@psc/server/api';
 import { linkNames } from './iv.js';
 import { resolveStack } from './batches.js';
-import { batchKey, onePerBatch } from './lines.js';
+import { batchKey, onePerBatch, screenLines } from './lines.js';
+import type { ScreenOpts } from '@psc/server/api';
 
 /**
  * Electronic Devices' part of the lab screen (0.59): the best device of the calendar week (Monday 00:00 to now, Richard), the
@@ -30,7 +31,12 @@ const dayOf = (s: { date: string; created_at: string }) =>
 const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export function screenPart() {
+export function screenPart(opts?: ScreenOpts) {
+  // the fourth screen (0.61.2): only read when it is shown
+  const lines = opts?.pages.includes(4) ? screenLines(opts.lines) : null;
+  return { ...bestPart(), lines };
+}
+function bestPart() {
   const now = new Date(),
     mon = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));

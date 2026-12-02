@@ -876,9 +876,20 @@ a.btn {
 .px:hover .px-area {
   opacity: 0.85;
 }
+.px {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
 .px.off .px-area,
 .px.off text {
   opacity: 0.45;
+}
+/* left out by hand (0.61.2): faded and struck through */
+.px-strike {
+  stroke: var(--fg);
+  stroke-width: 2px;
+  opacity: 0.7;
+  pointer-events: none;
 }
 .px.sel .px-area,
 .px:focus-visible .px-area {
@@ -6298,6 +6309,70 @@ body.dragging-block * {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
   animation: rise 0.15s var(--ease);
 }
+/* whose things a list shows (0.61.2): a dropdown of toggle buttons, one per person */
+.people {
+  position: relative;
+  flex: none;
+}
+.people-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+}
+.people-btn.narrowed {
+  color: var(--ac);
+}
+.people-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--sep);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+.people-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 4px 8px;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+.people-head .link {
+  font-size: 12.5px;
+}
+.people-chips {
+  display: grid;
+  gap: 2px;
+}
+.people-chips .chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  height: 34px;
+}
+.people-n {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+  font-weight: 500;
+}
 .ov-exp-row {
   display: flex;
   align-items: center;
@@ -6540,6 +6615,9 @@ body.dragging-block * {
 .pe {
   display: grid;
   gap: 14px;
+  /* rows at their content's height: with two previews the body scrolls (0.61.2: the previews were squeezed to fit) */
+  grid-auto-rows: max-content;
+  align-content: start;
 }
 .pe-preview {
   border-radius: 10px;
@@ -10503,6 +10581,17 @@ input.mono {
   align-items: center;
   gap: 10px 14px;
 }
+/* the two slides of the lines (0.61.2): each preview with its own choices above it */
+.pe-step {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.pe-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  grid-column: 2 / -1;
+}
 
 /* the O₂ and H₂O window switch on the lab screen (0.60.2): the app's own switch, sized for the TV */
 .ls-atmo-head {
@@ -10608,4 +10697,90 @@ input.mono {
 .line-edit-row {
   align-items: flex-end;
   gap: 12px;
+}
+
+/* Display mode › Show › Lines of research (0.61.2): the lines the fourth screen shows */
+.screen-lines {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: start;
+  margin: 4px 0 8px;
+}
+.screen-lines > span {
+  padding-top: 5px;
+}
+.screen-lines .lines-pick {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .screen-lines {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* the lab screen's fourth screen (0.61.2): the lines on the left, each line's best device on the right */
+.ls-p4 {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: calc(var(--u) * 24);
+}
+.ls-lines-fig {
+  flex: 1;
+  justify-content: center;
+}
+.ls-lbest .ls-fig {
+  flex: 0 1 auto;
+  min-height: calc(var(--u) * 300);
+  max-height: 58%;
+  justify-content: center;
+}
+.ls-lbest-list {
+  margin: calc(var(--u) * 14) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-auto-rows: calc(var(--u) * 66);
+  align-content: start;
+  min-height: 0;
+  overflow: hidden;
+}
+.ls-lbest-list li {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--u) * 130) minmax(0, 1.1fr);
+  align-items: center;
+  gap: calc(var(--u) * 16);
+  border-top: 1px solid var(--sep);
+}
+.ls-lbest-name {
+  min-width: 0;
+  font-size: calc(var(--u) * 22);
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ls-lbest-v {
+  font-size: calc(var(--u) * 30);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ls-lbest-who {
+  min-width: 0;
+  display: grid;
+  font-size: calc(var(--u) * 18);
+  color: var(--mut);
+}
+.ls-lbest-who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ls-lbest-who b {
+  font-size: calc(var(--u) * 20);
+  font-weight: 600;
+  color: var(--fg);
 }

@@ -17,7 +17,8 @@ type S = {
   theme: 'system' | 'light' | 'dark';
   limits: Record<string, { o2: number | null; h2o: number | null }>;
   atmoSwitch: number;
-  pages: (1 | 2 | 3)[];
+  pages: (1 | 2 | 3 | 4)[];
+  lines: number[] | null;
   labShow: 'logo' | 'name' | 'both';
   labName: 'name' | 'acronym';
   inst: 'none' | 'logo' | 'name' | 'both';
@@ -27,7 +28,7 @@ type S = {
   gloveboxes: { id: number; name: string; color: string }[];
 };
 /** The screens, as the lab screen shows them (core alone: no best device). */
-const SCREENS: [1 | 2 | 3, string, string][] = [
+const SCREENS: [1 | 2 | 3 | 4, string, string][] = [
   [1, 'Equipment and the week', 'Equipment and the week'],
   [2, 'Best devices, today and birthdays', 'Today and birthdays'],
   [3, 'O₂ and H₂O', 'O₂ and H₂O'],
@@ -42,7 +43,9 @@ const toNum = (t: string) => {
 
 export default function AdminScreen() {
   // the second screen's best device comes from a module (Electronic Devices); without one it is today alone
-  const module = MODULES.some((m) => m.screen);
+  const module = MODULES.some((m) => m.screen),
+    // a fourth screen from a module (0.61.2: lines of research)
+    fourth = MODULES.find((m) => m.screenPage)?.screenPage;
   const [s, setS] = useState<S | null>(null),
     [atmoSecs, setAtmoSecs] = useState(''),
     [pw, setPw] = useState(''),
@@ -90,8 +93,8 @@ export default function AdminScreen() {
       <section className="group">
         <p className="small">
           A TV in the lab shows the equipment, the week’s bookings, the best device of the week, today’s bookings, the
-          gloveboxes’ O₂ and H₂O and the month’s birthdays. It opens from the sign-in screen with its own password.
-          Names show on it without anyone signing in.
+          gloveboxes’ O₂ and H₂O and the month’s birthdays{fourth ? ', and the lab’s lines of research' : ''}. It opens
+          from the sign-in screen with its own password. Names show on it without anyone signing in.
         </p>
         <label className="inline">
           <input
@@ -189,28 +192,42 @@ export default function AdminScreen() {
         <div className="inline">
           <span>Show</span>
           <div className="chips" role="group" aria-label="Screens to show">
-            {SCREENS.map(([k, withModule, core]) => {
-              const on = s.pages.includes(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  className={'chip' + (on ? ' on' : '')}
-                  aria-pressed={on}
-                  disabled={on && s.pages.length === 1}
-                  title={on && s.pages.length === 1 ? 'At least one screen shows' : undefined}
-                  onClick={() => {
-                    const pages = on ? s.pages.filter((x) => x !== k) : [...s.pages, k].sort();
-                    setS({ ...s, pages });
-                    save('pages', { pages }, 'Saved');
-                  }}
-                >
-                  {module ? withModule : core}
-                </button>
-              );
-            })}
+            {[...SCREENS, ...(fourth ? [[4, fourth.label, fourth.label] as (typeof SCREENS)[number]] : [])].map(
+              ([k, withModule, core]) => {
+                const on = s.pages.includes(k);
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={'chip' + (on ? ' on' : '')}
+                    aria-pressed={on}
+                    disabled={on && s.pages.length === 1}
+                    title={on && s.pages.length === 1 ? 'At least one screen shows' : undefined}
+                    onClick={() => {
+                      const pages = on ? s.pages.filter((x) => x !== k) : [...s.pages, k].sort();
+                      setS({ ...s, pages });
+                      save('pages', { pages }, 'Saved');
+                    }}
+                  >
+                    {module ? withModule : core}
+                  </button>
+                );
+              },
+            )}
           </div>
         </div>
+        {fourth?.Settings && s.pages.includes(4) && (
+          <div className="screen-lines">
+            <span>{fourth.label}</span>
+            <fourth.Settings
+              value={s.lines}
+              on={(lines) => {
+                setS({ ...s, lines });
+                save('pages', { lines }, 'Saved');
+              }}
+            />
+          </div>
+        )}
         <form
           className="screen-secs"
           onSubmit={(e) => {
