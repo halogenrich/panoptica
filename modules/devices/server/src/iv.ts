@@ -3,7 +3,7 @@ import { ivMetrics, sweepDir } from '@psc/devices';
 import { classifySet, markShortsInSet } from './ivdata.js';
 import { IvCurvePatch, IvSetIn, IvSetPatch } from '@psc/devices/schema';
 import { checkRecord } from './notices.js';
-import { canSee, db, tx } from '@psc/server/api';
+import { canSee, db, mayOpenProgress, tx } from '@psc/server/api';
 
 type U = { id: number; role: 'admin' | 'member'; all?: boolean };
 type Link = { kind: 'batch' | 'stack'; id: number; variant?: string } | null;
@@ -123,7 +123,8 @@ export function registerIv(app: FastifyInstance, auth: (admin?: boolean) => any,
 
   app.get('/api/iv/:id', { preHandler: auth() }, async (req: any, reply) => {
     const s = setRow(+req.params.id);
-    if (!s || !canSee(req.user, s)) return reply.code(404).send({ error: 'not found' });
+    if (!s || !(canSee(req.user, s) || mayOpenProgress(req.user, s.owner_id)))
+      return reply.code(404).send({ error: 'not found' });
     const curves = (
       db
         .prepare(
@@ -329,7 +330,7 @@ export function registerIv(app: FastifyInstance, auth: (admin?: boolean) => any,
         )
         .all() as any[]
     )
-      .filter((s) => canSee(req.user, s))
+      .filter((s) => canSee(req.user, s) || mayOpenProgress(req.user, s.owner_id))
       .map((s) => ({
         s,
         samples: Object.entries(JSON.parse(s.links) as Record<string, Link>)

@@ -2312,6 +2312,37 @@ console.log('The Overview section (0.60)');
       me.batches.find((x) => x.id === b.j.id)?.best === bp?.best,
       'and each batch in the list carries its best device',
     );
+    // 0.61.1: best devices, one per batch; a second device of the same batch, better than the first, takes its place
+    const twin = await call('POST', '/api/iv', {
+      name: 'smoke overview twin',
+      date: ymd,
+      system: 'csv',
+      visibility: 'private',
+      curves: [{ ...curve('Ov_e', '1', 1.3), substrate: '2' }],
+      links: { Ov_e: { kind: 'batch', id: bid } },
+    });
+    const top2 = (await call('GET', `/api/dashboard?${wk}&scope=lab`)).j.m.devices.top;
+    ok(
+      twin.s === 200 &&
+        top2.filter((t) => t.setId === twin.j.id || (t.setId === shared.j.id && t.sample === 'Ov_b')).length === 1 &&
+        top2.some((t) => t.setId === twin.j.id) &&
+        top2.some((t) => t.sample === 'Ov_c'),
+      'best devices: one per batch, and a measurement linked to no batch on its own (0.61.1)',
+    );
+    // 0.61.1: a supervisor opens the private measurement their student's progress page lists (the slide needs its curves)
+    ok(
+      (await asAna('GET', '/api/iv/' + priv.j.id)).s === 404 &&
+        !(await asAna('GET', `/api/batches/${bid}/iv`)).j.some((x) => x.id === twin.j.id),
+      'a private measurement stays closed to others',
+    );
+    db.prepare('UPDATE users SET cosupervisor=? WHERE id=?').run(anaName, adminId);
+    ok((await asAna('GET', '/api/iv/' + priv.j.id)).s === 200, 'but opens for the supervisor of its owner (0.61.1)');
+    ok(
+      (await asAna('GET', `/api/batches/${bid}/iv`)).j.some((x) => x.id === twin.j.id),
+      'and so does the list of the batch’s measurements',
+    );
+    db.prepare("UPDATE users SET cosupervisor='' WHERE id=?").run(adminId);
+    await call('DELETE', '/api/iv/' + twin.j.id);
     await call('DELETE', '/api/iv/' + priv.j.id);
     await call('DELETE', '/api/iv/' + shared.j.id);
     db.prepare('DELETE FROM batches WHERE id=?').run(bid);

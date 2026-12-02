@@ -2,6 +2,17 @@
 
 Each section becomes the notes of its GitHub release (the release workflow takes the section whose heading starts with the version).
 
+## 0.61.1 (2026-12-02)
+
+- **Overview**: switching from Week to Month opens the month of the week shown (this month on this week). It went back a month when the week began in the month before; a remembered Month could open last month too.
+- **Export for a presentation**: with many lines of research the key no longer squashes the chart into a thin strip; past two rows it moves to a column beside the chart, and names no longer run into each other. A supervisor or Lab manager can now export a student's slide whose best device is in a private measurement (its curves were refused).
+- **Best devices, one per batch**, on the Lab page and in Display mode's "Best devices this week", so one good batch no longer fills the list with its own devices. A measurement linked to no batch counts on its own.
+- **Recipes and other presets**: after a click outside the editor asks "Discard unsaved changes?", going on with the editing brings Save back by itself.
+- **In use, as a popup**: Edit on a preset that stacks, batches or other presets use (or someone else's) first shows what uses it, each one a link, with **Edit a new version**. Move to trash on a preset that stacks or other presets use lists them, to remove it there first. The line of text in the editor is gone.
+- **J–V import**: **Name and save** asks the measurement's name in the same box as a recipe's. One folder or .zip gives its name to start with.
+- Escape closes only the popup on top, not the window under it.
+- A library the server uses to serve the app's files is updated for a moderate security advisory (glob 14.0.7).
+
 ## 0.61.0 (2026-11-25)
 
 - **Lines of research** on My progress and the Lab page. A line is a stack and the stacks that came from it, by Duplicate or by a new version; each batch is a dot at its best device, on the day it was first measured, in the line of the stack it was started from. Hover a dot for its best and median device and what it changed against the line's first stack; click it to open the batch.

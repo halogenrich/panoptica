@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useRefresh } from '../lib/trash';
+import { useTopEscape } from '../lib/ui';
 import { Picker, type PickOption } from './Picker';
 import { chemNamed } from '@psc/core';
 
@@ -304,11 +305,7 @@ export function Dialog({
   children: React.ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, []);
+  useTopEscape(onClose);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={'dialog' + (wide ? ' wide' : '')} role="dialog" aria-label={title}>

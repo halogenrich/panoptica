@@ -1,6 +1,7 @@
 import { db } from '@psc/server/api';
 import { linkNames } from './iv.js';
 import { resolveStack } from './batches.js';
+import { batchKey, onePerBatch } from './lines.js';
 
 /**
  * Electronic Devices' part of the lab screen (0.59): the best device of the calendar week (Monday 00:00 to now, Richard), the
@@ -61,20 +62,23 @@ export function screenPart() {
       if (!devs.has(k) || devs.get(k)!.pce < m.pce)
         devs.set(k, { pce: m.pce, set: s, sample: c.sample, substrate: c.substrate });
     }
-  const top = [...devs.values()]
-    .sort((a, b) => b.pce - a.pce)
-    .slice(0, 5)
-    .map((d) => {
-      const raw = (JSON.parse(d.set.links || '{}') as Record<string, any>)[d.sample] ?? null,
-        link = raw ? (linkNames({ [d.sample]: raw })[d.sample] ?? null) : null;
-      return {
-        pce: d.pce,
-        owner: d.set.owner,
-        label: link?.label ?? d.sample.replace(/_/g, ' '),
-        substrate: d.substrate,
-        set: d.set.name,
-      };
-    });
+  // one device per batch (0.61.1, the group's feedback)
+  const top = onePerBatch(
+    [...devs.values()],
+    (d) => d.pce,
+    (d) => batchKey(d.set, d.sample),
+    5,
+  ).map((d) => {
+    const raw = (JSON.parse(d.set.links || '{}') as Record<string, any>)[d.sample] ?? null,
+      link = raw ? (linkNames({ [d.sample]: raw })[d.sample] ?? null) : null;
+    return {
+      pce: d.pce,
+      owner: d.set.owner,
+      label: link?.label ?? d.sample.replace(/_/g, ' '),
+      substrate: d.substrate,
+      set: d.set.name,
+    };
+  });
   if (!best) return { best: null, top };
   const { row, set } = best;
   // the pixel's scans of the same sweep (backward and forward), for the figure

@@ -1,5 +1,5 @@
 import { db, type OverviewPart, type Period } from '@psc/server/api';
-import { dayOf, groupDevices, median, personLines } from './lines.js';
+import { batchKey, dayOf, groupDevices, median, onePerBatch, personLines } from './lines.js';
 
 /**
  * The Electronic Devices module's part of the Overview (0.42): batches started, finished and running, measurements and the cells
@@ -118,14 +118,22 @@ function period({ from, to, unit, inScope, users, viewer, seeAll = true }: Perio
 
   // ---- digest
   const owner = (id: number) => users.find((u) => u.id === id)?.name ?? 'someone';
-  const top = [...pDev.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(([k, pce]) => {
-      const [sid, sample, substrate] = k.split('|'),
-        s = sets.find((x) => x.id === +sid)!;
-      return { pce, set: s.name, setId: s.id, sample, substrate, owner: owner(s.owner_id), system: s.system };
-    });
+  // one device per batch (0.61.1): a good batch from one person no longer fills the list with its own devices
+  const setById = new Map(sets.map((s) => [s.id, s])),
+    keyOf = (k: string) => {
+      const [sid, sample] = k.split('|');
+      return batchKey(setById.get(+sid)!, sample);
+    };
+  const top = onePerBatch(
+    [...pDev.entries()],
+    (e) => e[1],
+    (e) => keyOf(e[0]),
+    5,
+  ).map(([k, pce]) => {
+    const [sid, sample, substrate] = k.split('|'),
+      s = sets.find((x) => x.id === +sid)!;
+    return { pce, set: s.name, setId: s.id, sample, substrate, owner: owner(s.owner_id), system: s.system };
+  });
   const before = devicesOf(curvesOf(sets.filter((s) => dayOf(s) < fd).map((s) => s.id))),
     recordBefore = before.size ? Math.max(...before.values()) : null;
   return {

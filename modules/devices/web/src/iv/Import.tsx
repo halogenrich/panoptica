@@ -37,6 +37,14 @@ async function collect(items: { name: string; file: File }[]): Promise<IvFile[]>
   }
   return out;
 }
+/** The folder or .zip the files came in, when they all came in one; '' otherwise. */
+function sourceName(items: { name: string }[]) {
+  if (items.length === 1 && /\.zip$/i.test(items[0].name))
+    return (items[0].name.split('/').pop() ?? '').replace(/\.zip$/i, '').trim();
+  const top = new Set(items.map((i) => (i.name.includes('/') ? i.name.split('/')[0] : '')));
+  return top.size === 1 ? [...top][0].trim() : '';
+}
+
 /** Files from a drag and drop, walking into folders. */
 async function fromDrop(dt: DataTransfer) {
   const items: { name: string; file: File }[] = [];
@@ -58,6 +66,12 @@ async function fromDrop(dt: DataTransfer) {
   else for (const f of [...dt.files]) items.push({ name: f.name, file: f });
   return items;
 }
+
+/** What a measurement found in the files is, before it has a name: the card's heading and the name field's label. */
+const draftLabel = (d: Draft) =>
+  d.life
+    ? `Lifetime run ${d.life.run.replace(/_/g, ' ')} · ${fdate(d.date)}`
+    : `${SYSTEM[d.system]} · ${d.date ? fdate(d.date) : 'no date in the file names'}`;
 
 type Draft = {
   key: string;
@@ -95,6 +109,8 @@ export default function ImportIv({
     stacks: { id: number; name: string }[];
     sets: { id: number; name: string; stabilityOf: number | null }[];
   }>({ batches: [], stacks: [], sets: [] });
+  // "Name and save" (0.61.1): the names are asked in the same box as a recipe's name, above the button
+  const [naming, setNaming] = useState<Record<string, string> | null>(null);
   const [vis, setVis] = useState<'shared' | 'private'>('shared'),
     filesIn = useRef<HTMLInputElement>(null),
     dirIn = useRef<HTMLInputElement>(null);
@@ -113,6 +129,7 @@ export default function ImportIv({
   const read = async (items: { name: string; file: File }[]) => {
     setBusy(true);
     setErr('');
+    setNaming(null);
     try {
       const files = await collect(items),
         r = parseIvFiles(files),
@@ -157,7 +174,11 @@ export default function ImportIv({
         sample: run.run,
         substrate: '1',
       }));
-      setDrafts([...lifeDrafts, ...by.values()]);
+      const all = [...lifeDrafts, ...by.values()],
+        src = sourceName(items);
+      // one measurement from one folder or .zip: its name is what the person called it (0.61.1, Name and save)
+      if (src && all.length === 1 && !all[0].life) all[0].name = src;
+      setDrafts(all);
       const n = r.curves.length + runs.reduce((a, x) => a + x.curves.length, 0),
         warn = [...r.warnings, ...runs.flatMap((x) => x.warnings)];
       setInfo(
@@ -168,14 +189,16 @@ export default function ImportIv({
     }
     setBusy(false);
   };
-  const save = async () => {
+  const save = async (names: Record<string, string>) => {
     setBusy(true);
     setErr('');
     try {
+      const named = drafts!.map((d) => ({ ...d, name: (names[d.key] ?? d.name).trim() }));
+      setDrafts(named);
       const clean = (o?: Record<string, number | undefined>) =>
         o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Number.isFinite(v as number) ? v : null]));
       const ids: number[] = [];
-      for (const d of drafts!) {
+      for (const d of named) {
         if (d.life) {
           const smp = d.sample?.trim() || d.life.run,
             sub = d.substrate?.trim() || '1';
@@ -310,9 +333,56 @@ export default function ImportIv({
               <option value="private">only me</option>
             </select>
           </label>
-          <button className="btn" disabled={busy} onClick={save}>
-            {busy ? 'Saving…' : `Save ${drafts.length > 1 ? drafts.length + ' measurements' : 'measurement'}`}
-          </button>
+          <div className="name-save">
+            {naming && (
+              <form
+                className="name-pop"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (drafts.every((d) => naming[d.key]?.trim())) save(naming);
+                }}
+              >
+                {drafts.map((d, i) => (
+                  <div key={d.key} className="fld">
+                    <label htmlFor={'iv-name-' + i}>
+                      {drafts.length > 1 ? draftLabel(d) : 'Name this measurement'}
+                    </label>
+                    <input
+                      id={'iv-name-' + i}
+                      autoFocus={i === 0}
+                      onFocus={(e) => e.currentTarget.select()}
+                      value={naming[d.key] ?? ''}
+                      onChange={(e) => setNaming({ ...naming, [d.key]: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation(); // closes this box, not the import
+                          setNaming(null);
+                        }
+                      }}
+                    />
+                  </div>
+                ))}
+                <div className="inline">
+                  <span className="mut small">You can rename it later.</span>
+                  <div className="grow" />
+                  <button type="button" className="link" onClick={() => setNaming(null)}>
+                    Cancel
+                  </button>
+                  <button className="btn" disabled={busy || drafts.some((d) => !naming[d.key]?.trim())}>
+                    {busy ? 'Saving…' : drafts.length > 1 ? `Save ${drafts.length} measurements` : 'Save'}
+                  </button>
+                </div>
+              </form>
+            )}
+            <button
+              className="btn"
+              disabled={busy}
+              aria-expanded={naming !== null}
+              onClick={() => setNaming(naming ? null : Object.fromEntries(drafts.map((d) => [d.key, d.name])))}
+            >
+              Name and save
+            </button>
+          </div>
         </footer>
       )}
     </Modal>
@@ -374,17 +444,7 @@ function DraftCard({
   );
   return (
     <section className="group">
-      <div className="inline">
-        <input
-          className="title-input"
-          value={d.name}
-          aria-label="Name"
-          onChange={(e) => up({ name: e.target.value })}
-        />
-        <span className="mut small">
-          {SYSTEM[d.system]} · {d.date || 'no date in the file names'}
-        </span>
-      </div>
+      <h3 className="import-h">{draftLabel(d)}</h3>
       <div className="scroll">
         <table>
           <thead>
@@ -480,15 +540,7 @@ function LifeCard({ d, targets, up }: { d: Draft; targets: Targets; up: (p: Part
     mins = span / 60;
   return (
     <section className="group">
-      <div className="inline">
-        <input
-          className="title-input"
-          value={d.name}
-          aria-label="Name"
-          onChange={(e) => up({ name: e.target.value })}
-        />
-        <span className="mut small">Lifetime run · {SYSTEM.csv}</span>
-      </div>
+      <h3 className="import-h">{draftLabel(d)}</h3>
       <p className="small">
         <b>{run.run.replace(/_/g, ' ')}</b>: {run.points} readings of {pixels} pixel{pixels === 1 ? '' : 's'} over{' '}
         {mins < 180 ? `${mins.toFixed(1)} min` : `${(span / 3600).toFixed(1)} h`}, started{' '}

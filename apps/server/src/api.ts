@@ -7,6 +7,7 @@ export { db, tx, perms, tagsOf } from './db.js';
 export { migrate, add, has, meta, mark, type Migration } from './schema.js';
 export { notify } from './social.js';
 export { audit } from './audit.js';
+export { mayOpenProgress } from './dashboard.js';
 export { substances, type Substance, type Bottle } from './chemicals.js';
 export { take, retake, giveBack, drawsOf, type Draw, type Use } from './draws.js';
 export {
