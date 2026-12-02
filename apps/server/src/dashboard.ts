@@ -48,6 +48,11 @@ export const studentsOf = (u: { id: number; name: string }) =>
   ).map((r) => r.id);
 /** A person's progress page opens for themselves, their supervisors, and whoever sees everything. */
 const mayOpen = (u: any, id: number) => seesAll(u) || id === u.id || studentsOf(u).includes(id);
+/**
+ * 0.61.1: what a progress page lists opens for whoever may open that page. A supervisor or Lab manager saw a student's private
+ * measurement on the page, but its curves were refused, so the slide's J–V curve and box plot could not be drawn.
+ */
+export const mayOpenProgress = (u: any, ownerId: number) => mayOpen(u, ownerId);
 
 export function registerDashboard(app: FastifyInstance, auth: (need?: any) => any) {
   /** The people a scope covers, or null for the whole lab; undefined when the viewer may not open it. */

@@ -82,13 +82,18 @@ function usePeriod() {
       return 'week';
     }
   });
-  const [start, setStart] = useState(() => startOf(new Date(), 'week'));
+  // from today in the remembered unit (0.61.1: it began at this week's Monday, so a remembered Month could open last month)
+  const [start, setStart] = useState(() => startOf(new Date(), unit));
   const s = startOf(start, unit),
     e = endOf(s, unit),
     label = periodName(s, unit);
   const pick = (u: Unit) => {
     setUnit(u);
-    setStart(startOf(start, u));
+    // 0.61.1: the period shown keeps today when it holds it; else a week's month is the one its Thursday is in. It took the
+    // week's Monday, so on 2 Dec (week from 30 Nov) Month opened November.
+    const now = new Date(),
+      at = now >= s && now < e ? now : unit === 'week' ? new Date(s.getFullYear(), s.getMonth(), s.getDate() + 3) : s;
+    setStart(startOf(at, u));
     try {
       localStorage.setItem('psc-ov-unit', u);
     } catch {

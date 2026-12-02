@@ -734,6 +734,72 @@ try {
     });
 
   if (!CORE)
+    await step(
+      'a recipe in use says so in a popup before editing or the trash; Save comes back when editing goes on (0.61.1)',
+      async () => {
+        const rec = (
+          await api('POST', '/presets', {
+            segment: 's1',
+            name: 'Solution in use',
+            visibility: 'shared',
+            data: {},
+          })
+        ).j.id;
+        const used = (
+          await api('POST', '/presets', {
+            segment: 'stk',
+            name: 'Stack that uses it',
+            visibility: 'shared',
+            data: { arch: 'p-i-n', sl: [{ id: 'u1', n: 'Perovskite', m: 'Spin', a: String(rec), b: '', t: '' }] },
+          })
+        ).j.id;
+        await page.goto(`${base}/#/s1/${rec}`);
+        await later();
+        // the trash: what uses it, as links, and nothing removed
+        await page.getByRole('button', { name: 'Move to trash' }).click();
+        let dlg = page.getByRole('dialog', { name: '“Solution in use” is in use' });
+        await dlg.getByText('Remove this solution from these first, then move it to the trash.').waitFor();
+        expect(
+          (await dlg.getByRole('link', { name: 'Stack that uses it' }).getAttribute('href')) === `#/stk/${used}`,
+          'the stack is not a link to it',
+        );
+        if (process.env.SHOTS) {
+          await page.waitForTimeout(300); // the popup fades in
+          await page.screenshot({ path: join(root, 'out', 'in-use-trash.png') });
+        }
+        await page.keyboard.press('Escape'); // closes the popup only
+        await dlg.waitFor({ state: 'detached' });
+        await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+        expect((await api('GET', '/presets/' + rec)).s === 200, 'the recipe went to the trash');
+        // editing: the popup first, then the editor with no line of text about versions
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        dlg = page.getByRole('dialog', { name: '“Solution in use” is in use' });
+        await dlg.getByText('Editing it makes a new version. These keep using the current one.').waitFor();
+        if (process.env.SHOTS) {
+          await page.waitForTimeout(300); // the popup fades in
+          await page.screenshot({ path: join(root, 'out', 'in-use-edit.png') });
+        }
+        await dlg.getByRole('button', { name: 'Edit a new version' }).click();
+        const save = page.getByRole('button', { name: 'Save as new version' });
+        await save.waitFor();
+        expect(!(await page.getByText('saving creates a new version').count()), 'the old line of text is still there');
+        // a change, a click away, then editing again: Save is back without "Keep editing"
+        await page.getByRole('button', { name: 'MA', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await page.getByText('Discard unsaved changes?').waitFor();
+        await page.getByRole('button', { name: 'Cs', exact: true }).click();
+        await save.waitFor();
+        expect(!(await page.getByText('Discard unsaved changes?').count()), 'the question stays after editing again');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+        await page.keyboard.press('Escape');
+        await api('DELETE', '/presets/' + used);
+        await api('DELETE', '/presets/' + rec);
+      },
+    );
+
+  if (!CORE)
     await step('J–V files are imported and their parameters shown', async () => {
       await nav('J–V curves');
       await page.getByRole('button', { name: 'Import measurements' }).first().click();
@@ -744,11 +810,18 @@ try {
           buffer: Buffer.from(f.text),
         })),
       );
-      await page.getByRole('button', { name: /^Save measurement/ }).click();
-      await page.getByRole('button', { name: /^Save measurement/ }).waitFor({ state: 'detached' });
+      // 0.61.1: Name and save asks the name in a box above the button, as a recipe's
+      await page.getByRole('button', { name: 'Name and save' }).click();
+      const nm = page.getByLabel('Name this measurement');
+      expect((await nm.inputValue()).length > 0, 'the name box is empty');
+      await nm.fill('Browser J–V');
+      if (process.env.SHOTS) await page.screenshot({ path: join(root, 'out', 'iv-name-and-save.png') });
+      await page.locator('.name-pop').getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('button', { name: 'Name and save' }).waitFor({ state: 'detached' });
       const sets = (await api('GET', '/iv')).j;
       const list = sets.sets ?? sets;
       expect(list.length === 1, 'the measurement is not saved');
+      expect(list[0].name === 'Browser J–V', 'the name typed is not the measurement’s: ' + list[0].name);
       const one = (await api('GET', `/iv/${list[0].id}`)).j;
       expect((one.curves ?? []).length === 4, `expected 4 curves, got ${(one.curves ?? []).length}`);
       await page.getByText(/PCE/).first().waitFor();

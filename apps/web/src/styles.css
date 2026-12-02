@@ -6607,6 +6607,34 @@ body.dragging-block * {
 .name-pop input {
   width: 100%;
 }
+.name-pop .fld label {
+  font-weight: 600;
+}
+/* J–V import (0.61.1): each measurement's card is headed by what it is; the name is asked by "Name and save" */
+.import-h {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* "In use" popup (0.61.1): what uses a preset, each one a link */
+.in-use h3 {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.in-use ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.in-use p {
+  margin: 0;
+}
+.in-use .link {
+  padding: 2px 0;
+  white-space: normal;
+}
 
 /* calendar toolbar on a phone: date and arrows on one line, views and actions on the next */
 @media (max-width: 760px) {

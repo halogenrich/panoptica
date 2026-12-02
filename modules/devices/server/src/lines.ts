@@ -114,6 +114,29 @@ export type Top = { pce: number; setId: number; set: string; sample: string; sub
 export type Group = { kind: 'batch' | 'set'; id: number; day: string; pces: number[]; top: Top };
 
 /**
+ * The batch a device counts for: the one its sample is linked to, else its own measurement (0.60). Lists of best devices keep one
+ * per key (0.61.1, the group's feedback), so one good batch does not fill the list with its own devices.
+ */
+export function batchKey(s: { id: number; links?: string | null }, sample: string) {
+  const link = (JSON.parse(s.links || '{}') as Record<string, { kind: string; id: number } | null>)[sample];
+  return link?.kind === 'batch' ? 'b' + link.id : 's' + s.id;
+}
+
+/** The best devices, one per batch (`batchKey`), best first, at most `n`. */
+export function onePerBatch<T>(devs: T[], pce: (d: T) => number, key: (d: T) => string, n: number) {
+  const seen = new Set<string>(),
+    out: T[] = [];
+  for (const d of [...devs].sort((a, b) => pce(b) - pce(a))) {
+    const k = key(d);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(d);
+    if (out.length === n) break;
+  }
+  return out;
+}
+
+/**
  * Devices grouped by the batch their sample is linked to; devices linked to no batch by their measurement (0.60, My progress), so
  * nothing measured is left off a chart. The day is the first measurement's.
  */
@@ -131,13 +154,12 @@ export function groupDevices(sets: SetRow[]) {
   for (const [k, pce] of dev) {
     const [sid, sample, substrate] = k.split('|'),
       s = setOf.get(+sid)!,
-      link = (JSON.parse(s.links || '{}') as Record<string, { kind: string; id: number } | null>)[sample],
-      batch = link?.kind === 'batch',
-      key = batch ? 'b' + link!.id : 's' + s.id,
+      key = batchKey(s, sample),
+      batch = key[0] === 'b',
       day = dayOf(s),
       top: Top = { pce, setId: s.id, set: s.name, sample, substrate, day };
     const g = groups.get(key);
-    if (!g) groups.set(key, { kind: batch ? 'batch' : 'set', id: batch ? link!.id : s.id, day, pces: [pce], top });
+    if (!g) groups.set(key, { kind: batch ? 'batch' : 'set', id: +key.slice(1), day, pces: [pce], top });
     else {
       g.pces.push(pce);
       if (day < g.day) g.day = day;

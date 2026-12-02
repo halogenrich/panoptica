@@ -38,17 +38,11 @@ let modalSeq = 0;
  * Centered sheet on desktop, full screen on phones, rendered on top of the page so sheets can open inside other sheets.
  * Escape and the backdrop close only the topmost one (the caller guards unsaved changes).
  */
-export function Modal({
-  children,
-  onClose,
-  wide,
-  className = '',
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  wide?: boolean;
-  className?: string;
-}) {
+/**
+ * Escape closes the top-most sheet or dialog only. Modals and dialogs share one stack (0.61.1: a dialog opened over a sheet
+ * used to close the sheet under it, whose listener came first).
+ */
+export function useTopEscape(onClose: () => void) {
   const id = useRef(++modalSeq).current,
     close = useRef(onClose);
   close.current = onClose;
@@ -66,6 +60,20 @@ export function Modal({
       openModals.splice(openModals.indexOf(id), 1);
     };
   }, []);
+}
+
+export function Modal({
+  children,
+  onClose,
+  wide,
+  className = '',
+}: {
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+  className?: string;
+}) {
+  useTopEscape(onClose);
   return createPortal(
     <div
       className="scrim modal-scrim"

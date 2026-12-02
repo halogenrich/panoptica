@@ -41,6 +41,15 @@ export type LinePt = {
 
 const ms = (day: string) => new Date(day + 'T12:00:00').getTime();
 const DAY = 864e5;
+// width of a key's name in the slides' font, 22 px (0.61.1)
+let measure: CanvasRenderingContext2D | null | undefined;
+const keyW = (t: string) => {
+  if (measure === undefined)
+    measure = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (!measure) return t.length * 12;
+  measure.font = `400 22px ${SF}`;
+  return measure.measureText(t).width;
+};
 
 /** The time and PCE scales both drawings share. */
 function scales(points: LinePt[], w: number, h: number, pad: { L: number; R: number; T: number; B: number }) {
@@ -548,35 +557,67 @@ export function SlideLines({
       </text>
     );
   const { by, loose } = series(lines, points);
-  // the key on one row above the plot, each name with its colour as a bar under it
+  // the key above the plot, each name with its colour as a bar under it, widths measured in the slide's font (0.61.1: they were
+  // guessed, so names ran into each other); past two rows it becomes a column at the right, so the plot keeps its height (with
+  // eight lines the rows left the plot a thin strip)
   const keys = [
     ...by.map((s) => ({ name: s.l.name, color: s.l.color })),
     ...(loose.length ? [{ name: looseLabel, color: LOOSE_COLOR }] : []),
-  ];
-  // wraps onto more rows when the names do not fit one
-  const placed: { k: (typeof keys)[number]; at: number; row: number; tw: number }[] = [];
-  let kx = x + 70,
-    row = 0;
+  ].map((k) => {
+    const name = k.name.length > 28 ? k.name.slice(0, 27) + '…' : k.name;
+    return { ...k, name, tw: Math.min(380, Math.ceil(keyW(name))) };
+  });
+  const rows: (typeof keys)[] = [[]];
+  let kx = x + 70;
   for (const k of keys) {
-    const name = k.name.length > 28 ? k.name.slice(0, 27) + '…' : k.name,
-      tw = Math.min(380, name.length * 11 + 4);
-    if (kx + tw > x + w && kx > x + 70) {
-      row++;
+    if (kx + k.tw > x + w && rows[rows.length - 1].length) {
+      rows.push([]);
       kx = x + 70;
     }
-    placed.push({ k: { ...k, name }, at: kx, row, tw });
-    kx += tw + 30;
+    rows[rows.length - 1].push(k);
+    kx += k.tw + 30;
   }
-  const keyEls = placed.map(({ k, at, row, tw }, i) => (
-    <g key={i}>
-      <text x={at} y={y + 22 + row * 44} fontSize={22} fill={INK}>
-        {k.name}
-      </text>
-      <rect x={at} y={y + 31 + row * 44} width={tw} height={5} rx={2} fill={k.color} />
+  const side = rows.length > 2,
+    colW = side ? Math.min(320, Math.max(...keys.map((k) => k.tw))) : 0,
+    plotW = side ? w - colW - 40 : w,
+    fit = Math.max(1, Math.floor((h - 10) / 42)),
+    shownKeys = side && keys.length > fit ? keys.slice(0, fit - 1) : keys,
+    more = keys.length - shownKeys.length;
+  const keyEls = side ? (
+    <g>
+      {shownKeys.map((k, i) => (
+        <g key={i}>
+          <text x={x + plotW + 40} y={y + 22 + i * 42} fontSize={22} fill={INK}>
+            {k.name}
+          </text>
+          <rect x={x + plotW + 40} y={y + 31 + i * 42} width={k.tw} height={5} rx={2} fill={k.color} />
+        </g>
+      ))}
+      {more > 0 && (
+        <text x={x + plotW + 40} y={y + 22 + shownKeys.length * 42} fontSize={22} fill={MUT}>
+          {`and ${more} more`}
+        </text>
+      )}
     </g>
-  ));
-  const pad = { L: 70, R: 20, T: 60 + row * 44, B: 50 },
-    s = scales(points, w, h, pad);
+  ) : (
+    rows.map((r, row) => {
+      let at = x + 70;
+      return r.map((k, i) => {
+        const el = (
+          <g key={row + '-' + i}>
+            <text x={at} y={y + 22 + row * 44} fontSize={22} fill={INK}>
+              {k.name}
+            </text>
+            <rect x={at} y={y + 31 + row * 44} width={k.tw} height={5} rx={2} fill={k.color} />
+          </g>
+        );
+        at += k.tw + 30;
+        return el;
+      });
+    })
+  );
+  const pad = { L: 70, R: 20, T: side ? 20 : 60 + (rows.length - 1) * 44, B: 50 },
+    s = scales(points, plotW, h, pad);
   const X = (d: string) => x + s.X(d),
     Y = (v: number) => y + s.Y(v);
   return (
@@ -584,7 +625,7 @@ export function SlideLines({
       {keyEls}
       {s.yt.map((v) => (
         <g key={v}>
-          <line x1={x + pad.L} x2={x + w - pad.R} y1={Y(v)} y2={Y(v)} stroke={RULE} strokeWidth={2} />
+          <line x1={x + pad.L} x2={x + plotW - pad.R} y1={Y(v)} y2={Y(v)} stroke={RULE} strokeWidth={2} />
           <text x={x + pad.L - 16} y={Y(v)} fontSize={24} fill={MUT} textAnchor="end" dominantBaseline="central">
             {v} %
           </text>

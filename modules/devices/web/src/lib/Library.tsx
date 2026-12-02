@@ -1,10 +1,10 @@
-import { useItemRoute } from '@web/lib/route';
+import { routeHash, useItemRoute } from '@web/lib/route';
 import CopyLink from '@web/lib/CopyLink';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DESIGN_SEGMENTS, toChems, type Chem } from '@psc/devices';
 import { api } from '@web/api';
 import { MeCtx, PrefCtx } from '@web/ctx';
-import { useChems } from '@web/views/common';
+import { Dialog, useChems } from '@web/views/common';
 import { norm, oneLine, type Ctx, type Design, type Kind, type Rec, type RunField } from '../recipes/types';
 import { RunInput, fmtRun, runError } from './RunInputs';
 import { Badge, Empty, LayoutToggle, Modal, Seg, fmtDate, useLayout, useToast } from '@web/lib/ui';
@@ -290,7 +290,8 @@ export function PresetSheet({
     [pane, setPane] = useState<'in' | 'out'>('in'),
     [confirm, setConfirm] = useState(false),
     [busy, setBusy] = useState(false),
-    [naming, setNaming] = useState<string | null>(null); // the "Name and save" box, open when not null
+    [naming, setNaming] = useState<string | null>(null), // the "Name and save" box, open when not null
+    [ask, setAsk] = useState<'edit' | 'trash' | null>(null); // the "in use" popup (0.61.1)
 
   const fetchDet = (id: number) =>
     api<Detail>('/presets/' + id)
@@ -303,6 +304,8 @@ export function PresetSheet({
     if ('id' in open) fetchDet(open.id);
   }, []);
 
+  // 0.61.1: going back to editing after a click outside brings Save back by itself (no "Keep editing" click needed)
+  useEffect(() => setConfirm(false), [draft]);
   const dirty = mode === 'edit' && draft !== null && JSON.stringify(draft) !== base;
   const edit = () => {
     if (!det) return;
@@ -328,7 +331,9 @@ export function PresetSheet({
   const usage = det?.usage,
     uses = usage ? usage.stacks.length + usage.batches.length + (usage.presets?.length ?? 0) : 0,
     // a design is the lab's: someone else's is changed in place by whoever may change designs (0.58)
-    forks = !isNew && det !== null && (uses > 0 || (!det.mine && !design));
+    forks = !isNew && det !== null && (uses > 0 || (!det.mine && !design)),
+    // the server refuses to trash a preset that stacks or other presets use; batches keep their snapshot (0.61.1: said in a popup)
+    blocksTrash = !!usage && (usage.stacks.length > 0 || (usage.presets?.length ?? 0) > 0);
 
   /** Saves the draft; `name` comes from the "Name and save" box when the title was left empty. */
   const save = async (name?: string) => {
@@ -431,16 +436,8 @@ export function PresetSheet({
             />
           )}
         </header>
-        {forks && (
-          <div className="notice">
-            {uses > 0
-              ? `Used by ${[...usage!.stacks.map((s) => 'stack ' + s.name), ...usage!.batches.map((b) => 'batch ' + b.name), ...(usage!.presets ?? []).map((p) => p.name)].join(', ')}`
-              : `Owned by ${det!.owner}`}
-            : saving creates a new version and keeps the original unchanged.
-          </div>
-        )}
         {kind.wideEditor ? (
-          <div className="modal-body wide-editor">
+          <div className="modal-body wide-editor" onFocusCapture={() => setConfirm(false)}>
             <kind.Editor d={d} set={set} ctx={ctx} />
           </div>
         ) : (
@@ -455,7 +452,7 @@ export function PresetSheet({
                 on={setPane}
               />
             </div>
-            <div className="modal-body two">
+            <div className="modal-body two" onFocusCapture={() => setConfirm(false)}>
               <div className={'pane form' + (pane === 'out' ? ' hide-phone' : '')}>
                 <kind.Editor d={d} set={set} ctx={ctx} />
               </div>
@@ -569,11 +566,11 @@ export function PresetSheet({
                 Duplicate
               </button>
               {(design || p.mine) && (
-                <button className="link" onClick={del}>
+                <button className="link" onClick={() => (blocksTrash ? setAsk('trash') : del())}>
                   Move to trash
                 </button>
               )}
-              <button className="btn" onClick={edit}>
+              <button className="btn" onClick={() => (forks ? setAsk('edit') : edit())}>
                 Edit
               </button>
             </>
@@ -649,7 +646,113 @@ export function PresetSheet({
         )}
         {tab === 'comments' && <Comments kind="preset" id={p.id} />}
       </div>
+      {ask && (
+        <InUse
+          what={ask}
+          name={p.name}
+          noun={kind.noun}
+          owner={uses > 0 ? null : p.owner}
+          usage={usage!}
+          onClose={() => setAsk(null)}
+          onEdit={() => {
+            setAsk(null);
+            edit();
+          }}
+        />
+      )}
     </Modal>
+  );
+}
+
+/**
+ * What uses a preset, as a popup (0.61.1, the group's feedback: it was a line of text in the editor). Before editing: saving makes a
+ * new version and what uses it keeps this one. Before moving to the trash: stacks, designs and recipes that use it must drop it
+ * first (the server refuses otherwise); batches keep their own copy, so they do not stop it.
+ */
+function InUse({
+  what,
+  name,
+  noun,
+  owner,
+  usage,
+  onClose,
+  onEdit,
+}: {
+  what: 'edit' | 'trash';
+  name: string;
+  noun: string;
+  /** someone else's preset that nothing uses: editing it makes your own version */
+  owner: string | null;
+  usage: Detail['usage'];
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const presets = usage.presets ?? [],
+    groups: [string, { key: string; href: string; label: string }[]][] = [
+      ['Stacks', usage.stacks.map((x) => ({ key: 's' + x.id, href: routeHash('stk', x.id), label: x.name }))],
+      [
+        'Designs and recipes',
+        presets.map((x) => ({ key: 'p' + x.id, href: routeHash(x.segment, x.id), label: x.name })),
+      ],
+      ...(what === 'edit'
+        ? [
+            [
+              'Batches',
+              usage.batches.map((x) => ({
+                key: 'b' + x.id,
+                href: routeHash('batches', x.id),
+                label: x.code ? `${x.code} · ${x.name}` : x.name,
+              })),
+            ] as [string, { key: string; href: string; label: string }[]],
+          ]
+        : []),
+    ];
+  const shown = groups.filter(([, xs]) => xs.length);
+  return (
+    <Dialog title={owner ? `“${name}” is ${owner}’s` : `“${name}” is in use`} onClose={onClose}>
+      <div className="stack-form-sm in-use">
+        <p>
+          {what === 'trash'
+            ? `Remove this ${noun} from these first, then move it to the trash.`
+            : owner
+              ? `Editing it makes a new version for you. ${owner}’s stays as it is.`
+              : 'Editing it makes a new version. These keep using the current one.'}
+        </p>
+        {shown.map(([h, xs]) => (
+          <section key={h}>
+            <h3 className="small mut">{h}</h3>
+            <ul>
+              {xs.map((x) => (
+                <li key={x.key}>
+                  <a className="link" href={x.href} onClick={onClose}>
+                    {x.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        {what === 'trash' && usage.batches.length > 0 && (
+          <p className="mut small">Batches keep their own copy, so they do not stop it.</p>
+        )}
+        <div className="dialog-actions">
+          {what === 'trash' ? (
+            <button className="btn" autoFocus onClick={onClose}>
+              Close
+            </button>
+          ) : (
+            <>
+              <button className="btn secondary" onClick={onClose}>
+                Cancel
+              </button>
+              <button className="btn" autoFocus onClick={onEdit}>
+                Edit a new version
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
