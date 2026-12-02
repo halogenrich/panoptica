@@ -11,6 +11,7 @@ Each section becomes the notes of its GitHub release (the release workflow takes
 - **In use, as a popup**: Edit on a preset that stacks, batches or other presets use (or someone else's) first shows what uses it, each one a link, with **Edit a new version**. Move to trash on a preset that stacks or other presets use lists them, to remove it there first. The line of text in the editor is gone.
 - **J–V import**: **Name and save** asks the measurement's name in the same box as a recipe's. One folder or .zip gives its name to start with.
 - Escape closes only the popup on top, not the window under it.
+- A library the server uses to serve the app's files is updated for a moderate security advisory (glob 14.0.7).
 
 ## 0.61.0 (2026-11-25)
 
