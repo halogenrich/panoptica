@@ -48,6 +48,8 @@ type Point = {
   median: number | null;
   /** the batch's line of research (0.61); null: in no line, or a measurement linked to no batch */
   line: number | null;
+  /** its best device (0.61.2: the slides find each line's best curves through it) */
+  top?: { setId: number; sample: string; substrate: string; pce: number };
 };
 type PersonPage = {
   progress: {
@@ -290,23 +292,11 @@ function Person({ m: p, open }: PersonProps<PersonPage>) {
   );
 }
 
-/** My progress › Export for a presentation: the person's slide (Richard, 17 Nov). */
+/** My progress › Export for a presentation: the person's two slides of their lines of research (0.61.2). */
 function PersonExport({ m: p, who, onClose }: { m: PersonPage; who: PersonHead; onClose: () => void }) {
   const { devs } = facts(p),
     b = p.best,
     batches = p.points.filter((x) => x.kind === 'batch').length;
-  const top = b
-    ? {
-        pce: b.pce,
-        set: b.set,
-        setId: b.setId,
-        sample: b.sample,
-        substrate: b.substrate,
-        owner: who.name,
-        batchId: b.batchId,
-        batch: p.points.find((x) => x.kind === 'batch' && x.id === b.batchId)?.name,
-      }
-    : null;
   const sub = [
     who.tags.map((t) => t.name).join(', '),
     `progress up to ${fmtDate(new Date().toISOString())}`,
@@ -323,7 +313,6 @@ function PersonExport({ m: p, who, onClose }: { m: PersonPage; who: PersonHead; 
       points={linePoints(p)}
       trendTitle="Lines of research"
       trendNote="Each dot is a batch at its best device, on the day it was first measured"
-      top={top}
       file={who.username}
       onClose={onClose}
     />

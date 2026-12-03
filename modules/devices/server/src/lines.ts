@@ -230,6 +230,70 @@ export function labLines(viewer: { id: number; all?: boolean }, seeAll: boolean)
     points: points.sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
+/**
+ * The lab screen's fourth screen (0.61.2, the group's feedback): the lines an admin picked in Display mode, with shared batches
+ * only (the TV is not signed in), and each line's best device with its curves for the J–V figure. Until an admin picks, the
+ * three lines measured most recently, as the Lab page.
+ */
+export function screenLines(picked: number[] | null) {
+  const all = labLines({ id: 0 }, false),
+    latest = [...all.lines]
+      .sort((a, b) => b.last.localeCompare(a.last))
+      .slice(0, 3)
+      .map((l) => l.id),
+    ids = (picked ?? latest).filter((id) => all.lines.some((l) => l.id === id));
+  const lines = ids.map((id) => all.lines.find((l) => l.id === id)!),
+    points = all.points.filter((p) => p.line != null && ids.includes(p.line));
+  const curvesOf = db.prepare(
+    'SELECT id,sample,substrate,scan,pixel,dir,data,metrics,use,kind FROM iv_curves WHERE set_id=? AND sample=? AND substrate=?',
+  );
+  const best = lines.flatMap((l) => {
+    const p = points
+      .filter((x) => x.line === l.id)
+      .reduce<LinePoint | null>((a, x) => (!a || x.best > a.best ? x : a), null);
+    if (!p) return [];
+    // the device's best counted scan, both directions of that scan (as the J–V figures everywhere)
+    const cs = (curvesOf.all(p.top.setId, p.top.sample, p.top.substrate) as any[]).map((c) => ({
+      ...c,
+      m: JSON.parse(c.metrics),
+    }));
+    const top = cs
+      .filter((c) => c.m.status === 'ok' && c.use !== 0 && (!c.kind || c.use === 1))
+      .reduce<any>((a, c) => (!a || c.m.pce > a.m.pce ? c : a), null);
+    if (!top) return [];
+    return [
+      {
+        line: l.id,
+        pce: top.m.pce,
+        voc: top.m.voc,
+        jsc: top.m.jsc,
+        ff: top.m.ff,
+        owner: p.owner,
+        batch: p.name,
+        day: p.day,
+        curves: cs
+          .filter((c) => c.pixel === top.pixel && c.scan === top.scan)
+          .map((c) => {
+            const d = JSON.parse(c.data);
+            return {
+              id: c.id,
+              sample: c.sample,
+              substrate: c.substrate,
+              scan: c.scan,
+              pixel: c.pixel,
+              dir: c.dir,
+              V: d.V,
+              J: d.J,
+              m: c.m,
+              use: c.use === null ? null : !!c.use,
+              kind: c.kind ?? null,
+            };
+          }),
+      },
+    ];
+  });
+  return { lines, points, best, picked: picked !== null };
+}
 const max = (a: string[]) => a.reduce((m, x) => (x > m ? x : m), '');
 const pointOf = (
   b: { id: number; name: string; owner: string; source: number | null },
@@ -283,6 +347,10 @@ export function registerLines(app: FastifyInstance, auth: (need?: any) => any, b
     const pick = db.prepare('SELECT ids FROM line_picks WHERE user_id=?').get(u.id) as { ids: string } | undefined;
     return { ...labLines(u, seeAll), shown: pick ? (JSON.parse(pick.ids) as number[]) : null };
   });
+  /** Display mode's settings (admins): the lines the fourth screen can show, those with a shared batch (0.61.2). */
+  app.get('/api/lines/screen', { preHandler: auth(true) }, async () =>
+    labLines({ id: 0 }, false).lines.sort((a, b) => a.name.localeCompare(b.name)),
+  );
   app.put('/api/lines/shown', { preHandler: auth() }, async (req: any, reply) => {
     const p = Pick.safeParse(req.body);
     if (!p.success) return bad(reply, p);

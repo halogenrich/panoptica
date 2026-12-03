@@ -206,6 +206,13 @@ export const IvSetPatch = z.object({
     .optional(),
 });
 export const IvCurvePatch = z.object({ use: z.boolean().nullable() });
+/** Leave a pixel out (every scan and direction excluded) or bring it back to the automatic choice (0.61.2). */
+export const IvPixelPatch = z.object({
+  sample: z.string().max(200),
+  substrate: z.string().max(200),
+  pixel: z.string().max(50),
+  out: z.boolean(),
+});
 
 /** The bookings for every step of a batch. */
 export const ScheduleIn = z.object({

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@web/api';
 import { trashed, useRefresh } from '@web/lib/trash';
 import { Badge, Empty, LayoutToggle, Modal, Seg, fmtDate, useLayout } from '@web/lib/ui';
+import { usePeople } from '@web/lib/People';
 import { Check, Grip, useReorder } from '@web/views/common';
 import { useFigureSettings, useLogoChoice } from '@web/lib/figure';
 import { xlsx, downloadBytes, type Sheet } from '@web/lib/xlsx';
@@ -103,10 +104,14 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
     })
       .then((r) => onOpen(r.id))
       .catch((e) => setErr(e.message));
-  const shown = (rows ?? []).filter((r) => (r.name + ' ' + r.owner).toLowerCase().includes(q.toLowerCase()));
+  const people = usePeople('comparisons', rows);
+  const shown = (rows ?? []).filter(
+    (r) => people.filter(r) && (r.name + ' ' + r.owner).toLowerCase().includes(q.toLowerCase()),
+  );
   return (
     <>
       <div className="lib-bar">
+        {people.node}
         <input
           className="lib-search"
           type="search"
@@ -132,7 +137,9 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
           title={rows.length ? 'Nothing matches' : 'No comparisons yet'}
           text={
             rows.length
-              ? 'Change the search text.'
+              ? people.narrowed
+                ? 'Show everyone, or change the search text.'
+                : 'Change the search text.'
               : 'Put devices from any measurements into groups (for example a reference and two modifications) and see them side by side: box plots, J–V curves, a table and what changed between them. Private until you share it.'
           }
           action={
@@ -185,9 +192,9 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
                 <div className="pcard-name">{r.name}</div>
                 <div className="pcard-sum">
                   {r.groups} group{r.groups === 1 ? '' : 's'}, {r.devices} device{r.devices === 1 ? '' : 's'}
-                  {r.mine ? '' : `, by ${r.owner}`}
                 </div>
                 <div className="pcard-meta">
+                  <span>{r.mine ? 'You' : r.owner}</span>
                   {r.visibility === 'shared' ? <Badge>Shared</Badge> : <Badge tone="ac">Private</Badge>}
                   <span>{fmtDate(r.updated_at)}</span>
                 </div>
@@ -1007,8 +1014,8 @@ function Results({
           <CompareFigure items={jvItems} dir={d} logo={false} />
         </svg>
       )}
-      {/* the table of parameters, one row per group */}
-      <g fontSize={tfs} fill="#15171a">
+      {/* the table of parameters, one row per group (a picture of its own in the PowerPoint export) */}
+      <g fontSize={tfs} fill="#15171a" data-part="Table">
         <text x={90} y={tTop} fill="#5f6570" fontSize={tfs - 4}>
           Group
         </text>
@@ -1352,7 +1359,16 @@ function Results({
           sections={[
             [
               'Slide (16:9)',
-              [['Box plots, J–V and table', pngSvg((as) => slide.make(slideEl, `${fileBase}-slide`, as))]],
+              [
+                [
+                  'Box plots, J–V and table',
+                  [
+                    ...pngSvg((as) => slide.make(slideEl, `${fileBase}-slide`, as)),
+                    // 0.61.2: the slide's figures and table as pictures in a PowerPoint file
+                    ['PowerPoint', () => slide.make(slideEl, `${fileBase}-slide`, 'pptx')],
+                  ],
+                ],
+              ],
             ],
             [
               'Box plots',

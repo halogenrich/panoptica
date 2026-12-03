@@ -440,10 +440,12 @@ export const ScreenIn = z.object({
   /** Display mode (0.60.1): seconds before O₂ and H₂O switch from today to the week, the screens shown, the top left */
   atmoSwitch: z.number().int().min(5, 'at least 5 seconds').max(120, 'at most 120 seconds').optional(),
   pages: z
-    .array(z.union([z.literal(1), z.literal(2), z.literal(3)]))
+    .array(z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]))
     .min(1, 'show at least one screen')
-    .max(3)
+    .max(4)
     .optional(),
+  /** the lines of research the fourth screen shows (0.61.2, picked by an admin); null: the three measured most recently */
+  lines: z.array(z.number().int().positive()).max(12, 'at most 12 lines').nullable().optional(),
   labShow: z.enum(['logo', 'name', 'both']).optional(),
   labName: z.enum(['name', 'acronym']).optional(),
   inst: z.enum(['none', 'logo', 'name', 'both']).optional(),

@@ -38,7 +38,7 @@ export type ScreenData = {
   interval: number;
   theme: 'system' | 'light' | 'dark';
   atmoSwitch: number;
-  pages: (1 | 2 | 3)[];
+  pages: (1 | 2 | 3 | 4)[];
   labShow: 'logo' | 'name' | 'both';
   inst: { show: 'none' | 'logo' | 'name' | 'both'; name: string; hasLogo: boolean };
   hours: WorkDay[];
@@ -231,7 +231,10 @@ function useRotation(count: number, seconds: number, which: string) {
 
 function Screen({ d, lost, onLeave }: { d: ScreenData; lost: boolean; onLeave?: () => void }) {
   const now = useNow(),
-    pages = d.pages?.length ? d.pages : [1, 2, 3],
+    // the fourth screen is a module's (0.61.2): left out when no installed module draws it
+    fourth = MODULES.find((m) => m.screenPage && d.modules[m.id]),
+    all = d.pages?.length ? d.pages : [1, 2, 3],
+    pages = all.filter((p) => p !== 4 || fourth),
     // a new set of screens starts the rotation again, as a new number of seconds does
     { at, bar } = useRotation(pages.length, d.interval, pages.join()),
     page = pages[at % pages.length],
@@ -309,6 +312,11 @@ function Screen({ d, lost, onLeave }: { d: ScreenData; lost: boolean; onLeave?: 
       {pages.includes(3) && (
         <div className="ls-page" hidden={page !== 3} aria-hidden={page !== 3}>
           <PageThree d={d} now={now} shown={page === 3} />
+        </div>
+      )}
+      {fourth?.screenPage && pages.includes(4) && (
+        <div className="ls-page" hidden={page !== 4} aria-hidden={page !== 4}>
+          <fourth.screenPage.Page m={d.modules[fourth.id]} />
         </div>
       )}
     </main>

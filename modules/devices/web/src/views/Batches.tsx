@@ -10,6 +10,7 @@ import { trashed, useRefresh } from '@web/lib/trash';
 import Comments from '@web/lib/Comments';
 import { BatchReport, batchMeasurements, batchSpreadsheet } from './BatchReport';
 import { RunEntry, RunForm, type Run } from '../lib/Library';
+import { usePeople } from '@web/lib/People';
 import { Badge, Empty, LayoutToggle, Seg, fmtDate, fmtDateTime, useLayout, usePrint } from '@web/lib/ui';
 import { KINDS } from '../recipes';
 import { norm, type Ctx, type Rec } from '../recipes/types';
@@ -119,9 +120,10 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
     load();
   }, []);
   useRefresh(load, ['batches', 'calendar']);
-  const count = (s: Status) => (rows ?? []).filter((r) => r.status === s).length;
+  const people = usePeople('batches', rows);
+  const count = (s: Status) => (rows ?? []).filter((r) => r.status === s && people.filter(r)).length;
   const shown = (rows ?? []).filter(
-    (r) => (f === 'all' || r.status === f) && r.name.toLowerCase().includes(q.toLowerCase()),
+    (r) => (f === 'all' || r.status === f) && people.filter(r) && r.name.toLowerCase().includes(q.toLowerCase()),
   );
   return (
     <>
@@ -137,6 +139,7 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
             ['done', `Done ${count('done') || ''}`],
           ]}
         />
+        {people.node}
         <input
           className="lib-search"
           type="search"
@@ -161,7 +164,9 @@ function List({ onOpen }: { onOpen: (id: number) => void }) {
           title={rows.length ? 'Nothing matches' : 'No batches yet'}
           text={
             rows.length
-              ? 'Change the filter or the search text.'
+              ? people.narrowed
+                ? 'Show everyone, or change the filter or the search text.'
+                : 'Change the filter or the search text.'
               : 'Open a stack and use Start batch. The batch keeps a frozen copy of the stack and its recipes.'
           }
         />

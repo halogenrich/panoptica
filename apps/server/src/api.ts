@@ -21,6 +21,7 @@ export {
   type Link,
   type Module,
   type OverviewPart,
+  type ScreenOpts,
   type Period,
   type SearchHit,
   type StepDef,

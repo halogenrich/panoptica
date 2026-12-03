@@ -450,6 +450,7 @@ addModule({
       'POST /api/iv': 'Imported a measurement',
       'PATCH /api/iv/:id': 'Edited a measurement',
       'PATCH /api/iv/curves/:cid': 'Changed which curves count',
+      'PATCH /api/iv/:id/pixel': 'Left a pixel out or brought it back',
       'DELETE /api/iv/:id': 'Moved a measurement to the trash',
       'POST /api/comparisons': 'Created a comparison',
       'PATCH /api/comparisons/:id': 'Edited a comparison',

@@ -2491,6 +2491,69 @@ if (DEV) {
       /branches: choose which continues its line/.test(told?.text ?? ''),
     'the owner of a stack that branches is told they can choose',
   );
+  // 0.61.2: the lines as the lab screen's fourth screen, picked in Display mode; shared batches only
+  console.log('Lines on the lab screen; a pixel left out from the drawing (0.61.2)');
+  ok((await asAna('GET', '/api/lines/screen')).s === 403, 'only admins list the lines for the screen');
+  const offered = (await call('GET', '/api/lines/screen')).j;
+  ok(
+    offered.some((l) => l.id === S1) && !offered.some((l) => l.id === P),
+    'Display mode offers the lines with a shared batch, not one with only a private batch',
+  );
+  const wasPages = (await call('GET', '/api/screen/settings')).j.pages;
+  ok(
+    (await call('PUT', '/api/screen/settings', { pages: [4, 1], lines: [S1, S1] })).j.lines?.join() === String(S1),
+    'the fourth screen turned on with the lines picked',
+  );
+  ok(
+    (await call('PUT', '/api/screen/settings', { lines: Array.from({ length: 13 }, (_, i) => i + 1) })).s === 400,
+    'at most 12 lines',
+  );
+  let tv = (await call('GET', '/api/screen')).j;
+  const tl = tv.modules?.devices?.lines;
+  ok(
+    tv.pages.join() === '1,4' && tl?.lines.map((l) => l.id).join() === String(S1) && tl.picked === true,
+    'the screen reads the picked line',
+  );
+  ok(
+    tl.points.every((x) => x.line === S1) && !tl.points.some((x) => x.batch === bp.id) && tl.points.length >= 2,
+    'with its shared batches only',
+  );
+  ok(
+    tl.best.length === 1 &&
+      tl.best[0].line === S1 &&
+      tl.best[0].curves.length === 1 &&
+      Math.abs(tl.best[0].pce - Math.max(...tl.points.map((x) => x.best))) < 1e-6,
+    'and its best device with its curves',
+  );
+  await call('PUT', '/api/screen/settings', { lines: null });
+  tv = (await call('GET', '/api/screen')).j;
+  ok(
+    tv.modules.devices.lines.picked === false && tv.modules.devices.lines.lines.length <= 3,
+    'until an admin picks: the three measured most recently',
+  );
+  await call('PUT', '/api/screen/settings', { pages: [1, 2, 3] });
+  ok((await call('GET', '/api/screen')).j.modules.devices.lines === null, 'not read when the fourth screen is off');
+  await call('PUT', '/api/screen/settings', { pages: wasPages, lines: null });
+  // a pixel left out from the drawing (right-click or long press): every curve of it excluded, then back to auto
+  const px = { sample: 'Ln_' + b1.id, substrate: '1', pixel: '1' };
+  ok(
+    (await asAna('PATCH', `/api/iv/${b1.set}/pixel`, { ...px, out: true })).s === 403,
+    'only the owner leaves a pixel out',
+  );
+  ok((await call('PATCH', `/api/iv/${b1.set}/pixel`, { ...px, pixel: '9', out: true })).s === 404, 'no such pixel');
+  const outR = await call('PATCH', `/api/iv/${b1.set}/pixel`, { ...px, out: true });
+  ok(
+    outR.s === 200 &&
+      outR.j.curves === 1 &&
+      (await call('GET', '/api/iv/' + b1.set)).j.curves.every((c) => c.use === false),
+    'a pixel left out: its curves are excluded',
+  );
+  ok(!pt(await lines(), b1.id), 'and it counts nowhere (the batch had no other device)');
+  await call('PATCH', `/api/iv/${b1.set}/pixel`, { ...px, out: false });
+  ok(
+    (await call('GET', '/api/iv/' + b1.set)).j.curves.every((c) => c.use === null) && !!pt(await lines(), b1.id),
+    'brought back: the automatic choice again',
+  );
   // clean up: batches, measurements and stacks made here
   for (const b of [b1, b2, b3, b4, bp, bn]) {
     await call('DELETE', '/api/iv/' + b.set);

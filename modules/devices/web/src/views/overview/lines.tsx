@@ -37,6 +37,8 @@ export type LinePt = {
   devices: number;
   line: number | null;
   owner?: string;
+  /** the batch's best device (My progress): what the slides need to find its curves (0.61.2) */
+  top?: { setId: number; sample: string; substrate: string; pce: number };
 };
 
 const ms = (day: string) => new Date(day + 'T12:00:00').getTime();
@@ -50,6 +52,8 @@ const keyW = (t: string) => {
   measure.font = `400 22px ${SF}`;
   return measure.measureText(t).width;
 };
+/** A name's width on a slide at 22 px (the keys and the slides' tables). */
+export const keyWidth = keyW;
 
 /** The time and PCE scales both drawings share. */
 function scales(points: LinePt[], w: number, h: number, pad: { L: number; R: number; T: number; B: number }) {

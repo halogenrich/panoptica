@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFigureSettings } from '../../lib/figure';
 import { exportSvg } from '../../lib/exportSvg';
+import { slidesToPptx } from '../../lib/pptx';
 import ExportMenu, { pngSvg, type ExportRow } from '../../lib/ExportMenu';
 
 // ------------------------------------------------------------------ slides (16:9, for presenting)
@@ -40,10 +41,11 @@ export function SlideFrame({
       fontFamily={SF}
     >
       <rect width={SW} height={SH} fill="#fff" />
-      <text x={110} y={compact ? 112 : 150} fontSize={compact ? 52 : 64} fontWeight={700} fill={INK}>
+      {/* data-pptx: the PowerPoint export (0.61.2) writes these two as text boxes */}
+      <text data-pptx="title" x={110} y={compact ? 112 : 150} fontSize={compact ? 52 : 64} fontWeight={700} fill={INK}>
         {title}
       </text>
-      <text x={110} y={compact ? 162 : 210} fontSize={compact ? 28 : 32} fill={MUT}>
+      <text data-pptx="sub" x={110} y={compact ? 162 : 210} fontSize={compact ? 28 : 32} fill={MUT}>
         {sub}
       </text>
       {children}
@@ -80,12 +82,18 @@ export function SlideNumbers({ items, y }: { items: [string, string][]; y: numbe
 }
 /** Renders a slide off screen, exports it, then removes it. */
 export function useSlide() {
-  const [node, setNode] = useState<{ el: React.ReactNode; name: string; as: 'png' | 'svg' } | null>(null),
+  const [node, setNode] = useState<{ el: React.ReactNode; name: string; as: 'png' | 'svg' | 'pptx' } | null>(null),
     ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     if (node && ref.current) {
       const r = ref.current;
-      setTimeout(() => exportSvg(r, node.name, node.as).finally(() => setNode(null)), 60);
+      setTimeout(
+        () =>
+          (node.as === 'pptx' ? slidesToPptx([r], node.name) : exportSvg(r, node.name, node.as)).finally(() =>
+            setNode(null),
+          ),
+        60,
+      );
     }
   }, [node]);
   const holder = node ? (
@@ -96,7 +104,7 @@ export function useSlide() {
   return {
     ref,
     holder,
-    make: (el: React.ReactNode, name: string, as: 'png' | 'svg' = 'png') => setNode({ el, name, as }),
+    make: (el: React.ReactNode, name: string, as: 'png' | 'svg' | 'pptx' = 'png') => setNode({ el, name, as }),
   };
 }
 /** "Export" with the slide formats inside (the shared export menu), so it does not compete with the content. */

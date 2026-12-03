@@ -31,8 +31,10 @@ export type ScreenSettings = {
   limits: Record<string, { o2: number | null; h2o: number | null }>;
   /** Display mode (0.60.1): seconds O₂ and H₂O show today before the last 7 days (and back); 10 by default (Richard) */
   atmoSwitch: number;
-  /** the screens shown, in order: 1 equipment and the week, 2 best device and today, 3 O₂ and H₂O and birthdays */
-  pages: (1 | 2 | 3)[];
+  /** the screens shown, in order: 1 equipment and the week, 2 best device and today, 3 O₂ and H₂O; 4 a module's (0.61.2: lines) */
+  pages: (1 | 2 | 3 | 4)[];
+  /** the fourth screen's lines of research, picked by an admin (0.61.2); null: the three measured most recently */
+  lines: number[] | null;
   /** the top left: the lab's logo, name or both; its full name or acronym; the institution's logo, name, both or nothing */
   labShow: 'logo' | 'name' | 'both';
   labName: 'name' | 'acronym';
@@ -54,6 +56,7 @@ export function screenSettings(): ScreenSettings {
     limits: d.limits ?? {},
     atmoSwitch: Number.isInteger(d.atmoSwitch) ? d.atmoSwitch : 10,
     pages: Array.isArray(d.pages) && d.pages.length ? d.pages : [1, 2, 3],
+    lines: Array.isArray(d.lines) ? d.lines : null,
     labShow: ['logo', 'name', 'both'].includes(d.labShow) ? d.labShow : 'both',
     // the lab's own choice (Lab setup) until Display mode says otherwise
     labName: d.labName === 'acronym' || d.labName === 'name' ? d.labName : lab().show,
@@ -164,7 +167,7 @@ export function screenData(version: string) {
   }));
   const parts: Record<string, unknown> = {};
   for (const m of modules()) {
-    const p = m.screen?.();
+    const p = m.screen?.({ pages: s.pages, lines: s.lines });
     if (p) parts[m.id] = p;
   }
   return {
@@ -270,6 +273,7 @@ export function registerScreen(
       limits: s.limits,
       atmoSwitch: s.atmoSwitch,
       pages: s.pages,
+      lines: s.lines,
       labShow: s.labShow,
       labName: s.labName,
       inst: s.inst,
@@ -303,7 +307,8 @@ export function registerScreen(
     if (d.interval !== undefined) s.interval = d.interval;
     if (d.theme !== undefined) s.theme = d.theme;
     if (d.atmoSwitch !== undefined) s.atmoSwitch = d.atmoSwitch;
-    if (d.pages !== undefined) s.pages = [...new Set(d.pages)].sort() as (1 | 2 | 3)[];
+    if (d.pages !== undefined) s.pages = [...new Set(d.pages)].sort() as ScreenSettings['pages'];
+    if (d.lines !== undefined) s.lines = d.lines === null ? null : [...new Set(d.lines)];
     if (d.labShow !== undefined) s.labShow = d.labShow;
     if (d.labName !== undefined) s.labName = d.labName;
     if (d.inst !== undefined) s.inst = d.inst;
