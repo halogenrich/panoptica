@@ -6,6 +6,7 @@ import { JvFigure } from './iv/JvFigure';
 import { fmt } from './iv/model';
 import { LabLines, LinesChart, type LineMeta, type LinePt } from './views/overview/lines';
 import { Variation } from './views/overview/variation';
+import { GroupExport, GroupPart, type GroupM } from './views/overview/group';
 
 /**
  * Electronic Devices in the Overview (0.42; reworked in 0.60). Lab: the period's numbers, its best device with its J–V curve, the
@@ -350,4 +351,8 @@ export const devicesOverview: OverviewPart<Dev, PersonM, PersonPage> = {
   Lab: LabPart,
   Person,
   PersonExport,
+  // a group's page (0.63)
+  Group: GroupPart,
+  GroupExport,
+  groupExports: (m: GroupM) => m.points.length > 0,
 };

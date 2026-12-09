@@ -53,6 +53,16 @@ export type SumProps<M = any> = { m: M; d: CoreDash; who: Who; label: string; op
 export type PersonProps<M = any> = { m: M; open: Open };
 /** Who a My progress page is about (0.60), for its slide. */
 export type PersonHead = { id: number; name: string; username: string; tags: { name: string }[] };
+/** The group a group's page is about (0.63), for its module parts and its slides. */
+export type GroupHead = {
+  id: number;
+  name: string;
+  color: string;
+  members: { id: number; name: string }[];
+  /** the viewer is a member: picks the lines the group follows, sees the members' private work */
+  member: boolean;
+};
+export type GroupProps<M = any> = { m: M; group: GroupHead; open: Open; reload: () => void };
 
 /**
  * A module's part of the Overview (0.42; reworked in 0.60): its numbers and body on the Lab page, a person's activity in a few
@@ -73,6 +83,12 @@ export type OverviewPart<M = any, PM = any, P = any> = {
   PersonExport?: FC<{ m: P; who: PersonHead; onClose: () => void }>;
   /** its section of the Lab manager page (0.62; it reads what it needs itself) */
   Manager?: FC<{ open: Open }>;
+  /** a group's page (0.63): what the group follows, from what its server part sent */
+  Group?: FC<GroupProps>;
+  /** a group's page › Export: the group's slides (0.63) */
+  GroupExport?: FC<{ m: any; group: GroupHead; onClose: () => void }>;
+  /** there is something to export on a group's page */
+  groupExports?(m: any): boolean;
 };
 
 /** A block a module's calendar tray hands to the Calendar to drag onto a day and time (0.43). */

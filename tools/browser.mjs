@@ -460,7 +460,7 @@ try {
         const items = await page.locator('nav.side .navitem').allTextContents();
         expect(
           items.map((x) => x.trim()).join(',') ===
-            'Lab,Students,My progress,Lab manager,Display mode,Calendar,Inventory,Equipment,Trash',
+            'Lab,Students,My progress,Groups,Lab manager,Display mode,Calendar,Inventory,Equipment,Trash',
           'core menu: ' + items.join(', '),
         );
         return;
@@ -1557,6 +1557,94 @@ try {
       'the new substance, its control or its place is wrong',
     );
   });
+
+  if (!CORE)
+    await step(
+      'Groups: a group made and someone invited, who accepts; the lines it follows on its page and its slides; the trash (0.63)',
+      async () => {
+        const shot = async (name, full = true, pg = page) => {
+          if (process.env.SHOTS) await pg.screenshot({ path: join(root, 'out', name), fullPage: full });
+        };
+        await nav('Groups');
+        await page.getByRole('button', { name: 'New group' }).click();
+        const dlg = page.getByRole('dialog', { name: 'New group' });
+        await dlg.getByLabel('Name').fill('Thin films');
+        await dlg.getByLabel('Description').fill('Evaporated perovskite layers');
+        await dlg.getByRole('tab', { name: 'Public' }).click();
+        await dlg.getByLabel('Search people').fill('grace');
+        await dlg.locator('.chip', { hasText: 'Grace' }).click();
+        await shot('group-new.png', false);
+        await dlg.getByRole('button', { name: 'Create group' }).click();
+        await page.locator('.group-head h2', { hasText: 'Thin films' }).waitFor();
+        await page.locator('.group-members li.invited', { hasText: 'Grace' }).getByText('Invited by').waitFor();
+        // Grace accepts from Overview › Groups
+        const grace = (await api('GET', '/users')).j.find((u) => u.email === 'grace@lab.example');
+        const gc = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          locale: 'en-GB',
+          timezoneId: 'UTC',
+        });
+        const signed = await gc.request.post(base + '/api/login', {
+          data: { username: grace.username, password: 'Grace-Hopper-1952!' },
+        });
+        expect(signed.ok(), 'Grace could not sign in');
+        // the full app at a phone's width (the phone layout has no Overview: a group's link opens the full app)
+        await gc.addInitScript(() => localStorage.setItem('psc-full-app', '1'));
+        const gp = await gc.newPage();
+        await gp.goto(base + '/#/groups');
+        const inv = gp.locator('.group-invite', { hasText: 'Thin films' });
+        await inv.waitFor();
+        await shot('group-invitation-390.png', false, gp);
+        await inv.getByRole('button', { name: 'Accept' }).click();
+        await gp.locator('.group-head h2', { hasText: 'Thin films' }).waitFor();
+        await gp.getByRole('button', { name: 'Invite people' }).waitFor();
+        await gc.close();
+        // the lines the group follows: picked by a member; the chart and the slides follow
+        await page.reload();
+        await page.locator('.group-members li:not(.invited)', { hasText: 'Grace' }).waitFor();
+        await page.getByText('Pick the lines of research the group follows.').waitFor();
+        await page.locator('.lines-pick .chip', { hasText: 'Main line' }).click();
+        await page.locator('.lines-viz').waitFor();
+        await page.locator('.ov-list.num li').first().waitFor();
+        await shot('group-page.png');
+        if (process.env.SHOTS) {
+          await page.evaluate(() => localStorage.setItem('psc-full-app', '1'));
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.locator('.lines-viz').waitFor();
+          await shot('group-page-390.png');
+          await page.setViewportSize({ width: 1400, height: 900 });
+          await page.evaluate(() => localStorage.removeItem('psc-full-app'));
+        }
+        await page.getByRole('button', { name: 'Export for a presentation' }).click();
+        await page.locator('.pe .pe-preview svg.jv-figure').first().waitFor();
+        await page.keyboard.press('Escape');
+        // the list: the card with its members and what they did
+        await page.getByRole('button', { name: '‹ Groups' }).click();
+        const card = page.locator('.group-card', { hasText: 'Thin films' });
+        await card.getByText('2 members').waitFor();
+        await shot('groups.png', false);
+        if (process.env.SHOTS) {
+          await card.click();
+          await page.locator('.lines-viz').waitFor();
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await page.waitForTimeout(600);
+          await shot('group-page-dark.png');
+          await page.emulateMedia({ colorScheme: 'light' });
+          await page.getByRole('button', { name: '‹ Groups' }).click();
+        }
+        // moved to the trash from Edit, without asking; back from the trash
+        await card.click();
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Group' }).getByRole('button', { name: 'Move to trash' }).click();
+        await page.getByRole('button', { name: 'New group' }).waitFor();
+        expect(!(await page.locator('.group-card', { hasText: 'Thin films' }).count()), 'the group is still listed');
+        const g = (await api('GET', '/trash')).j.items.find((i) => i.kind === 'group');
+        expect(!!g, 'the group is not in the trash');
+        await api('POST', `/trash/group/${g.id}/restore`);
+        await page.reload();
+        await page.locator('.group-card', { hasText: 'Thin films' }).waitFor();
+      },
+    );
 
   await step(
     'Storage: one search across every storage, and one in a storage, neither taking the cursor (0.62)',

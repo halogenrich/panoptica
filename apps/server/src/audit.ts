@@ -97,6 +97,12 @@ const LABEL: Record<string, string> = {
   'POST /api/places': 'Added a place',
   'PATCH /api/places/:id': 'Renamed a place',
   'DELETE /api/places/:id': 'Removed a place',
+  'POST /api/groups': 'Created a group',
+  'PATCH /api/groups/:id': 'Changed a group',
+  'DELETE /api/groups/:id': 'Moved a group to the trash',
+  'POST /api/groups/:id/invite': 'Invited people to a group',
+  'POST /api/groups/:id/answer': 'Answered an invitation to a group',
+  'DELETE /api/groups/:id/members/:uid': 'Left a group, or took someone out of it',
   'PATCH /api/me': 'Changed own profile',
   'POST /api/me/password': 'Changed own password',
   'POST /api/chemicals': 'Added a chemical',
@@ -160,6 +166,7 @@ function nameOf(route: string, params: Record<string, string>): string {
   const own: [string, string][] = [
     ['/api/users/', "SELECT username || ' (' || name || ')' AS n FROM users WHERE id=?"],
     ['/api/chemicals/', 'SELECT name AS n FROM chemicals WHERE id=?'],
+    ['/api/groups/', 'SELECT name AS n FROM lab_groups WHERE id=?'],
     ['/api/tags/', 'SELECT name AS n FROM tags WHERE id=?'],
     ['/api/equipment/:id', 'SELECT name AS n FROM equipment WHERE id=?'],
   ];

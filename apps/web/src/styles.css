@@ -11056,3 +11056,113 @@ input.mono {
     white-space: normal;
   }
 }
+
+/* ============ groups (0.63) ============ */
+/* a group's colour is a bar under its name, as a line's */
+.group-name {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  padding-bottom: 1px;
+  border-bottom: 3px solid var(--c);
+  line-height: 1.25;
+}
+.group-head h2 .group-name {
+  border-bottom-width: 4px;
+  padding-bottom: 2px;
+}
+.group-bar {
+  align-items: center;
+  gap: 12px;
+}
+.group-bar p {
+  margin: 0;
+}
+.group-faces {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.group-faces > * + * {
+  margin-left: -5px;
+}
+.group-faces > * {
+  box-shadow: 0 0 0 2px var(--card);
+  border-radius: 50%;
+}
+.ov-people.quiet .group-faces > * {
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.group-more {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  color: var(--mut);
+  background: var(--sep);
+}
+.group-invite {
+  cursor: default;
+}
+.group-invite:hover {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.group-invite-name {
+  justify-self: start;
+  padding: 0;
+  font-weight: 600;
+  color: inherit;
+}
+.group-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--sep);
+}
+.group-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 16px;
+}
+.group-members li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.group-members li > .grow {
+  display: grid;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+/* Remove and Leave sit beside the name they act on (design critique, proximity) */
+.group-members li > .link {
+  margin-left: 6px;
+}
+.group-members li.invited {
+  opacity: 0.65;
+}
+.group-pick {
+  display: grid;
+  gap: 8px;
+}
+.group-pick-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.group-pick-list .chip .inline {
+  gap: 8px;
+  align-items: center;
+}

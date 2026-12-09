@@ -19,6 +19,7 @@ const TOPICS: [RegExp, string[]][] = [
   [/^\/api\/(users|tags|me)/, ['users']],
   [/^\/api\/trash/, ['all']],
   [/^\/api\/screen/, ['screen']],
+  [/^\/api\/groups/, ['groups', 'notifications']],
 ];
 const QUIET = /^\/api\/(presence|prefs|login|logout|events|updates|backups|audit|fun|settings)/;
 

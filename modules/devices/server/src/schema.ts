@@ -264,6 +264,17 @@ CREATE TABLE IF NOT EXISTS line_picks(
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, ids TEXT NOT NULL DEFAULT '[]');`);
     },
   },
+  {
+    id: 50,
+    owner: 'devices',
+    name: 'groups (0.63): the lines of research each group follows',
+    up: (d) => {
+      // picked by the group's members (Richard: "Group pick which line of research to follow"); the starting stacks' ids
+      d.exec(`
+CREATE TABLE IF NOT EXISTS group_lines(
+  group_id INTEGER PRIMARY KEY REFERENCES lab_groups(id) ON DELETE CASCADE, ids TEXT NOT NULL DEFAULT '[]');`);
+    },
+  },
 ];
 migrate(db, MIGRATIONS);
 // 0.55.3: how many stored curves migration 42 corrected, once, in the activity log

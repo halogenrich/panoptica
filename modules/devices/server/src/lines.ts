@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { canSee, db } from '@psc/server/api';
+import { canSee, db, groupAccess, type GroupScope } from '@psc/server/api';
 import { lineColor, lineTree } from '@psc/devices';
 
 /**
@@ -328,6 +328,56 @@ export function personLines(uid: number, batchIds: number[]) {
   return { lineOfBatch, lines: ids.map((id) => meta(id, { id: uid })) };
 }
 
+/**
+ * A group's lines (0.63): the lines of research the group follows (picked by its members, Richard), with the members' batches in
+ * them, each with its owner. `offered`: every line a member has a batch in, for the members to pick from. Members (and those who see
+ * everything) see the members' private work; anyone else only shared work (Richard: "Yes").
+ */
+export function groupLines(g: GroupScope) {
+  const members = new Set(g.members),
+    visible = (r: { owner_id: number; visibility: string | null }) =>
+      members.has(r.owner_id) && (g.full || r.visibility === 'shared');
+  const sets = (
+    db
+      .prepare(
+        'SELECT id,name,date,created_at,links,owner_id,visibility FROM iv_sets WHERE deleted_at IS NULL AND stability_of IS NULL',
+      )
+      .all() as SetRow[]
+  ).filter((s) => visible({ owner_id: s.owner_id, visibility: s.visibility ?? 'private' }));
+  const { groups } = groupDevices(sets),
+    { tree, meta } = stackLines(),
+    all: LinePoint[] = [],
+    batches: { id: number; name: string; owner: string; line: number | null }[] = [];
+  for (const b of batchRows()) {
+    if (!visible(b)) continue;
+    const line = b.source != null ? (tree.lineOf.get(b.source) ?? null) : null;
+    batches.push({ id: b.id, name: b.name, owner: b.owner, line });
+    const gr = groups.get('b' + b.id);
+    if (gr && line != null) all.push(pointOf(b, gr, line));
+  }
+  const pick = db.prepare('SELECT ids FROM group_lines WHERE group_id=?').get(g.id) as { ids: string } | undefined,
+    followed = pick ? (JSON.parse(pick.ids) as number[]).filter((id) => tree.lines.has(id)) : [];
+  // offered: lines a member has a batch in, measured or not, and those already followed
+  const offered = [...new Set([...batches.map((b) => b.line).filter((x): x is number => x != null), ...followed])];
+  const points = all.filter((p) => followed.includes(p.line!)).sort((a, b) => a.day.localeCompare(b.day));
+  return {
+    followed,
+    offered: offered
+      .map((id) => ({ ...meta(id, g.viewer), last: max(all.filter((p) => p.line === id).map((p) => p.day)) }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    lines: followed.map((id) => meta(id, g.viewer)),
+    points: points.map((p) => ({ ...p, kind: 'batch' as const, id: p.batch })),
+    // the batches in the followed lines, newest first, with their best device when measured
+    batches: batches
+      .filter((b) => b.line != null && followed.includes(b.line))
+      .map((b) => {
+        const p = points.find((x) => x.batch === b.id);
+        return { ...b, day: p?.day ?? null, best: p?.best ?? null, devices: p?.devices ?? 0 };
+      })
+      .sort((a, b) => String(b.day ?? '9').localeCompare(String(a.day ?? '9')) || b.id - a.id),
+  };
+}
+
 /** Min, quartiles, median and max of the device PCEs on one side of a split (null when none was measured). */
 function spread(v: number[]) {
   if (!v.length) return null;
@@ -441,6 +491,18 @@ export function registerLines(app: FastifyInstance, auth: (need?: any) => any, b
         'INSERT INTO stack_lines(stack_id,name,color) VALUES(?,?,?) ON CONFLICT(stack_id) DO UPDATE SET name=excluded.name, color=excluded.color',
       ).run(id, name, color);
     return stackLines().meta(id, req.user);
+  });
+  /** The lines a group follows (0.63): any member picks them (Richard: "Group pick which line of research to follow"). */
+  app.put('/api/groups/:id/lines', { preHandler: auth() }, async (req: any, reply) => {
+    const p = Pick.safeParse(req.body);
+    if (!p.success) return bad(reply, p);
+    const a = groupAccess(req.user, +req.params.id);
+    if (!a?.sees) return reply.code(404).send({ error: 'not found' });
+    if (!a.member) return reply.code(403).send({ error: 'only members choose the lines a group follows' });
+    db.prepare(
+      'INSERT INTO group_lines(group_id,ids) VALUES(?,?) ON CONFLICT(group_id) DO UPDATE SET ids=excluded.ids',
+    ).run(a.group.id, JSON.stringify([...new Set(p.data.ids)]));
+    return { ok: true };
   });
   /** Which stack made from this one continues its line: chosen by the owner of this stack (Richard, 25 Nov). */
   app.put('/api/presets/:id/line', { preHandler: auth() }, async (req: any, reply) => {

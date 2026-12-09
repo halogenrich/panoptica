@@ -2,6 +2,15 @@
 
 Each section becomes the notes of its GitHub release (the release workflow takes the section whose heading starts with the version).
 
+## 0.63.0 (2026-12-09)
+
+- **Groups**, in the Overview, for everyone: people who work and present together. Anyone can make a group, private or public, with a name, a colour and a short description, and invite people from the lab. Any member can invite. Each person gets a notification and accepts or declines from Overview › Groups, and whoever invited them is told.
+- **A group's page** shows its members, the lines of research the group follows (any member picks them), with every member's batches in those lines on one chart, the best devices, the batches with their owners, and the members' equipment time. **Export for a presentation** makes the two slides of My progress for the whole group.
+- Members see each other's private batches and measurements on the group's page, to read only. People outside a public group see only shared work. Admins, professors and Lab managers see every group.
+- The person who made a group runs it: they rename it, change who sees it, remove members, hand it over or move it to the trash. Any other member can leave.
+- The lines of research chart now fills its width when its first batch appears (it stayed narrow when the lines picked had nothing measured yet).
+- Build tools only: cross-spawn is no longer installed (security alerts) and minimatch is updated. Nothing a lab installs changed.
+
 ## 0.62.0 (2026-12-09)
 
 - **Lab manager**, in the Overview, replaces Equipment use, for admins, professors and Lab managers. It has three parts:

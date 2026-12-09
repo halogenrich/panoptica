@@ -8,6 +8,7 @@ export { migrate, add, has, meta, mark, type Migration } from './schema.js';
 export { notify } from './social.js';
 export { audit } from './audit.js';
 export { mayOpenProgress } from './dashboard.js';
+export { groupAccess, shareGroup } from './groups.js';
 export { substances, type Substance, type Bottle } from './chemicals.js';
 export { take, retake, giveBack, drawsOf, type Draw, type Use } from './draws.js';
 export {
@@ -21,6 +22,7 @@ export {
   type Link,
   type Module,
   type OverviewPart,
+  type GroupScope,
   type ScreenOpts,
   type Period,
   type SearchHit,
