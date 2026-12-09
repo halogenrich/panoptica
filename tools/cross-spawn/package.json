@@ -1,0 +1,8 @@
+{
+  "name": "cross-spawn",
+  "version": "7.99.0",
+  "private": true,
+  "description": "Stands in for cross-spawn (0.62.1): ESLint is the only thing that asks for it, for --inspect-config and --env-info. Node's own child_process, without a shell, so none of cross-spawn's Windows command-injection advisories can apply.",
+  "main": "index.cjs",
+  "license": "UNLICENSED"
+}
