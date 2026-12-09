@@ -71,6 +71,8 @@ export type OverviewPart<M = any, PM = any, P = any> = {
   Person?: FC<PersonProps<P>>;
   /** My progress › Export: the slide of this person's progress (null: nothing to export) */
   PersonExport?: FC<{ m: P; who: PersonHead; onClose: () => void }>;
+  /** its section of the Lab manager page (0.62; it reads what it needs itself) */
+  Manager?: FC<{ open: Open }>;
 };
 
 /** A block a module's calendar tray hands to the Calendar to drag onto a day and time (0.43). */

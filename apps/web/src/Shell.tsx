@@ -12,7 +12,7 @@ import { Bell, Logout, Menu, Search, Trash as TrashIcon } from './Icons';
 import Palette, { type Cmd } from './views/Palette';
 import Inventory from './views/Inventory';
 import Calendar from './views/Calendar';
-import { EquipmentUse, LabOverview, Progress, Students, seesAll } from './views/Overview';
+import { LabManager, LabOverview, Progress, Students, seesAll } from './views/Overview';
 import Users from './views/Users';
 import Help from './views/Help';
 import Trash from './views/Trash';
@@ -51,6 +51,7 @@ const CORE: Record<string, Page> = {
         canEdit={p.me.role === 'admin' || !!p.me.inventory}
         openId={p.openId}
         dups={(p.extra.dups as number) ?? 0}
+        use={(p.extra.use as string | undefined) ?? null}
       />
     ),
   },
@@ -61,14 +62,15 @@ const SPECIAL: Record<string, string> = {
   dash: 'Lab overview',
   students: 'Students',
   progress: 'My progress',
-  equse: 'Equipment use',
+  // 0.62: Lab manager replaces Equipment use (its key `equse` before)
+  manager: 'Lab manager',
   labscreen: 'Display mode',
   users: 'Admin settings',
   trash: 'Trash',
   help: 'Help',
   profile: 'Profile',
 };
-const OVERVIEW_KEYS = new Set(['dash', 'students', 'progress', 'equse', 'labscreen']);
+const OVERVIEW_KEYS = new Set(['dash', 'students', 'progress', 'manager', 'labscreen']);
 type MenuGroup = { group: string; tab?: string; pages: Page[]; bottom?: boolean };
 /** The side menu from the core and the installed modules, in the modules' order; phone tabs are the groups that ask for one. */
 function menuOf(mods: typeof MODULES): MenuGroup[] {
@@ -116,7 +118,7 @@ export default function Shell({ me, onLogout, onPhone }: { me: Me; onLogout: () 
     { key: 'dash', label: 'Lab' },
     ...(seesAll(me) || (me.supervises ?? 0) > 0 ? [{ key: 'students', label: 'Students' }] : []),
     { key: 'progress', label: 'My progress' },
-    ...(seesAll(me) ? [{ key: 'equse', label: 'Equipment use' }] : []),
+    ...(seesAll(me) ? [{ key: 'manager', label: 'Lab manager' }] : []),
     // the view itself, as on the TV (0.60.1, Richard); its settings are Admin settings › Display mode
     { key: 'labscreen', label: 'Display mode' },
   ];
@@ -271,8 +273,8 @@ export default function Shell({ me, onLogout, onPhone }: { me: Me; onLogout: () 
           />
         );
       }
-      case 'equse':
-        return <EquipmentUse />;
+      case 'manager':
+        return <LabManager open={go} parts={parts} />;
       case 'users':
         return <Users meId={me.id} />;
       case 'help':

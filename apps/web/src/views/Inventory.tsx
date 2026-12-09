@@ -2,7 +2,8 @@ import { useItemRoute } from '../lib/route';
 import CopyLink from '../lib/CopyLink';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRefresh } from '../lib/trash';
-import { fmtAmount, forecast, isMass, periodStart, series, toBase, amountIn, type Period } from '@psc/core';
+import { fmtAmount, isMass, toBase, type Period } from '@psc/core';
+import { consumptionRows, type UseReport, type UseRow } from '../lib/consumption';
 import { api } from '../api';
 import { Badge, Seg, fmtDate } from '../lib/ui';
 import { ChemPicker, Dialog, chemShort, DragHandle, ROLES, ROLE_LABEL, useReorder, type Chemical } from './common';
@@ -190,8 +191,11 @@ export default function Inventory({
   canEdit,
   openId = null,
   dups = 0,
+  use = null,
 }: {
   canEdit: boolean;
+  /** the Lab manager page opened Consumption ('') or a substance's consumption (0.62) */
+  use?: string | null;
   openId?: number | null;
   /** a notification asked to review possible duplicate substances (0.54) */
   dups?: number;
@@ -226,6 +230,10 @@ export default function Inventory({
   useEffect(() => {
     if (dups) go('chems');
   }, [dups]);
+  useEffect(() => {
+    // '' opens the tab, a name also opens that substance
+    if (use !== null) go('use');
+  }, [use]);
   // a container found with the search (Ctrl K) opens directly
   useEffect(() => {
     const c = openId && inv?.containers.find((x) => x.id === openId);
@@ -269,20 +277,21 @@ export default function Inventory({
           <AreaView
             a={inv.areas.find((a) => a.id === area)!}
             inv={inv}
+            chems={chems}
             canEdit={canEdit}
             onBack={() => setArea(null)}
             reload={load}
             onEdit={setEdit}
           />
         ) : (
-          <Areas inv={inv} canEdit={canEdit} onOpen={setArea} reload={load} />
+          <Areas inv={inv} chems={chems} canEdit={canEdit} onOpen={setArea} onEdit={setEdit} reload={load} />
         )
       ) : tab === 'containers' ? (
         <Containers inv={inv} chems={chems} canEdit={canEdit} where={where} onEdit={setEdit} reload={load} />
       ) : tab === 'types' ? (
         <Types inv={inv} reload={load} />
       ) : (
-        <Consumption inv={inv} chems={chems} />
+        <Consumption inv={inv} chems={chems} first={use} />
       )}
       {edit && (
         <ContainerForm
@@ -323,24 +332,44 @@ function TypePick({ types, value, on }: { types: SType[]; value: number | null; 
   );
 }
 
-/** Front view of a storage place: one rule per division, with a bar for how many containers sit there. */
-function Front({ a, inv }: { a: Area; inv: Inv }) {
-  const here = inv.containers.filter((c) => c.area_id === a.id && c.status !== 'empty');
-  const rows = a.shelves.length
-    ? a.shelves.map((s) => ({ name: s.name, n: here.filter((c) => c.shelf_id === s.id).length }))
-    : [{ name: '', n: here.length }];
-  const max = Math.max(4, ...rows.map((r) => r.n));
+/**
+ * A container matches a search by its name, its substance's name, short name or other names, its CAS or its barcode (0.62, the
+ * group's feedback: people open the storage cards to look for a chemical). CAS also matches without its dashes.
+ */
+const findsBox = (b: Box, chems: Chemical[], q: string) => {
+  const t = q.trim().toLowerCase();
+  if (!t) return true;
+  const c = chems.find((x) => x.id === b.chem_id),
+    digits = t.replace(/-/g, '');
   return (
-    <div className="front" aria-hidden>
-      {rows.slice(0, 6).map((r, i) => (
-        <div key={i} className="front-row">
-          <span className="front-name">{r.name}</span>
-          <span className="front-n">{r.n || ''}</span>
-          <span className="front-bar" style={{ width: `${(r.n / max) * 100}%` }} />
-        </div>
-      ))}
-      {rows.length > 6 && <div className="front-more">+{rows.length - 6} more</div>}
-    </div>
+    [b.name, c?.name, c?.s, ...(c?.aka ?? []), b.barcode].some((x) => x?.toLowerCase().includes(t)) ||
+    (/^\d[\d-]*$/.test(t) && [b.cas, c?.cas].some((x) => x?.replace(/-/g, '').includes(digits)))
+  );
+};
+/** Where a container sits: storage › division. */
+const placeOf = (inv: Inv, b: Box) => {
+  const a = inv.areas.find((x) => x.id === b.area_id),
+    sh = a?.shelves.find((x) => x.id === b.shelf_id);
+  return a ? [a.name, sh?.name].filter(Boolean).join(' › ') : 'No place';
+};
+
+/** One container found by a search: what it is, where it is, what is left. */
+function Found({ b, inv, chems, onEdit }: { b: Box; inv: Inv; chems: Chemical[]; onEdit: (b: Box) => void }) {
+  const c = chems.find((x) => x.id === b.chem_id);
+  return (
+    <button className="box-row found" onClick={() => onEdit(b)}>
+      <span className="box-name">
+        <b>{b.name}</b>
+        <span className="mut small">
+          {placeOf(inv, b)}
+          {c?.s && c.s !== b.name ? ` · ${c.s}` : ''}
+          {b.cas ? ` · ${b.cas}` : ''}
+        </span>
+      </span>
+      {b.expires && daysTo(b.expires) < 0 && <Badge tone="err">Expired</Badge>}
+      {b.status === 'unopened' && <Badge>Unopened</Badge>}
+      <span className={'amt' + ((fill(b) ?? 1) < 0.15 ? ' low' : '')}>{amountText(b)}</span>
+    </button>
   );
 }
 
@@ -382,23 +411,42 @@ function NewStorage({ types, onClose, onMade }: { types: SType[]; onClose: () =>
 
 function Areas({
   inv,
+  chems,
   canEdit,
   onOpen,
+  onEdit,
   reload,
 }: {
   inv: Inv;
+  chems: Chemical[];
   canEdit: boolean;
   onOpen: (id: number) => void;
+  onEdit: (b: Box) => void;
   reload: () => void;
 }) {
-  const [making, setMaking] = useState(false);
-  const loose = inv.containers.filter((c) => !c.area_id && c.status !== 'empty').length;
+  const [making, setMaking] = useState(false),
+    // 0.62: one search across every storage (the group: they open the cards only to find a chemical); never focused by itself
+    [q, setQ] = useState('');
+  const loose = inv.containers.filter((c) => !c.area_id && c.status !== 'empty').length,
+    found = q.trim()
+      ? inv.containers
+          .filter((b) => b.status !== 'empty' && findsBox(b, chems, q))
+          .sort((x, y) => x.name.localeCompare(y.name) || placeOf(inv, x).localeCompare(placeOf(inv, y)))
+      : null;
   return (
     <>
       <div className="inline inv-bar">
-        <span className="mut">
-          {inv.areas.length ? `${inv.areas.length} storage place${inv.areas.length === 1 ? '' : 's'}` : ''}
-        </span>
+        {inv.areas.length > 0 || inv.containers.length > 0 ? (
+          <input
+            type="search"
+            className="inv-search"
+            placeholder="Find a chemical in every storage: name, short name, CAS or barcode"
+            aria-label="Find a chemical in every storage"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQ('')}
+          />
+        ) : null}
         <div className="grow" />
         {canEdit && (
           <button className="btn" onClick={() => setMaking(true)}>
@@ -406,52 +454,62 @@ function Areas({
           </button>
         )}
       </div>
-      {!inv.areas.length && (
-        <div className="inv-empty">
-          <p>
-            {canEdit
-              ? 'Add the cabinets, desiccators and gloveboxes of the lab, then their shelves and the containers on them.'
-              : 'No storage yet. Someone with the Inventory tag can add the lab’s cabinets and gloveboxes.'}
+      {found ? (
+        <section className="inv-found" aria-live="polite">
+          <p className="mut small">
+            {found.length
+              ? `${found.length} container${found.length === 1 ? '' : 's'} found`
+              : `Nothing found for “${q.trim()}”. Empty containers are left out; find them under Containers.`}
           </p>
-        </div>
-      )}
-      <div className="inv-areas">
-        {inv.areas.map((a) => {
-          const t = typeOf(inv, a),
-            here = inv.containers.filter((c) => c.area_id === a.id && c.status !== 'empty');
-          const expired = here.filter((c) => c.expires && daysTo(c.expires) < 0).length,
-            low = here.filter((c) => (fill(c) ?? 1) < 0.15).length;
-          return (
-            <button key={a.id} className="area-card" onClick={() => onOpen(a.id)}>
-              <div className="area-top">
-                <span className="icon-tile">
-                  <StoreIcon k={t?.icon ?? 'box'} />
-                </span>
-                <div className="area-id">
-                  <b>{a.name}</b>
-                  <span className="mut small">
-                    {t?.name ?? 'No type'}
-                    {a.place ? `, ${a.place}` : ''}
+          {found.length > 0 && (
+            <div className="div-body">
+              {found.map((b) => (
+                <Found key={b.id} b={b} inv={inv} chems={chems} onEdit={onEdit} />
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {!inv.areas.length && (
+            <div className="inv-empty">
+              <p>
+                {canEdit
+                  ? 'Add the cabinets, desiccators and gloveboxes of the lab, then their shelves and the containers on them.'
+                  : 'No storage yet. Someone with the Inventory tag can add the lab’s cabinets and gloveboxes.'}
+              </p>
+            </div>
+          )}
+          <div className="inv-areas">
+            {inv.areas.map((a) => {
+              const t = typeOf(inv, a),
+                n = inv.containers.filter((c) => c.area_id === a.id && c.status !== 'empty').length;
+              // 0.62: the name, the divisions and how many containers; the bars per division are gone (the group's feedback)
+              return (
+                <button key={a.id} className="area-card" onClick={() => onOpen(a.id)}>
+                  <div className="area-top">
+                    <span className="icon-tile" title={t?.name ?? 'No type'}>
+                      <StoreIcon k={t?.icon ?? 'box'} />
+                    </span>
+                    <b className="area-name">{a.name}</b>
+                  </div>
+                  <p className="area-divs small">
+                    {a.shelves.length ? a.shelves.map((x) => x.name).join(' · ') : 'No divisions'}
+                  </p>
+                  <span className="area-n small">
+                    {n} container{n === 1 ? '' : 's'}
                   </span>
-                </div>
-              </div>
-              <Front a={a} inv={inv} />
-              <div className="area-foot small">
-                <span>
-                  {here.length} container{here.length === 1 ? '' : 's'}
-                </span>
-                {expired > 0 && <span className="alert">{expired} expired</span>}
-                {low > 0 && <span className="alert soft">{low} running low</span>}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-      {loose > 0 && (
-        <p className="mut small">
-          {loose} container{loose === 1 ? ' has' : 's have'} no place yet. Find {loose === 1 ? 'it' : 'them'} under
-          Containers.
-        </p>
+                </button>
+              );
+            })}
+          </div>
+          {loose > 0 && (
+            <p className="mut small">
+              {loose} container{loose === 1 ? ' has' : 's have'} no place yet. Find {loose === 1 ? 'it' : 'them'} under
+              Containers.
+            </p>
+          )}
+        </>
       )}
       {making && (
         <NewStorage
@@ -521,6 +579,7 @@ function EditStorage({
 function AreaView({
   a,
   inv,
+  chems,
   canEdit,
   onBack,
   reload,
@@ -528,6 +587,7 @@ function AreaView({
 }: {
   a: Area;
   inv: Inv;
+  chems: Chemical[];
   canEdit: boolean;
   onBack: () => void;
   reload: () => void;
@@ -538,7 +598,9 @@ function AreaView({
     [editing, setEditing] = useState(false),
     [adding, setAdding] = useState(false),
     [newName, setNewName] = useState(''),
-    [renaming, setRenaming] = useState<number | null>(null);
+    [renaming, setRenaming] = useState<number | null>(null),
+    // 0.62: a search in this storage only; not focused by itself (Richard: the cursor moves only when the person moves it)
+    [q, setQ] = useState('');
   const key = 'psc-inv-closed-' + a.id;
   const [closed, setClosed] = useState<number[]>(() => {
     try {
@@ -564,7 +626,10 @@ function AreaView({
       })
       .catch((e) => setErr(e.message));
   const t = typeOf(inv, a),
-    here = inv.containers.filter((c) => c.area_id === a.id && (showEmpty || c.status !== 'empty'));
+    searching = !!q.trim(),
+    here = inv.containers.filter(
+      (c) => c.area_id === a.id && (showEmpty || c.status !== 'empty') && findsBox(c, chems, q),
+    );
   // divisions are reordered by dragging their handle ("Not in a division" stays last); saved when the dragging pauses
   const [local, setLocal] = useState<Shelf[] | null>(null),
     saveT = useRef(0);
@@ -628,12 +693,31 @@ function AreaView({
         )}
       </header>
       {err && <p className="err small">{err}</p>}
+      {(a.shelves.length > 0 || here.length > 0 || searching) && (
+        <div className="inline area-find">
+          <input
+            type="search"
+            className="inv-search"
+            placeholder={`Find in ${a.name}: name, short name, CAS or barcode`}
+            aria-label={`Find in ${a.name}`}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQ('')}
+          />
+          {searching && (
+            <span className="mut small" aria-live="polite">
+              {here.length ? `${here.length} found` : `Nothing found in ${a.name}`}
+            </span>
+          )}
+        </div>
+      )}
       <div className="divisions">
         {groups
-          .filter((g) => g.s || g.list.length)
+          // while searching, only the divisions with something found, opened
+          .filter((g) => (searching ? g.list.length : g.s || g.list.length))
           .map((g) => {
             const id = g.s?.id ?? 0,
-              open = !closed.includes(id),
+              open = searching || !closed.includes(id),
               k = g.s ? shelves.indexOf(g.s) : -1;
             return (
               <section
@@ -739,7 +823,7 @@ function AreaView({
               </section>
             );
           })}
-        {!a.shelves.length && !here.length && (
+        {!a.shelves.length && !here.length && !searching && (
           <p className="mut">Divide this storage into shelves, trays or drawers, then add containers to them.</p>
         )}
       </div>
@@ -1645,88 +1729,23 @@ function downloadTemplate() {
 }
 
 // ------------------------------------------------------------------ consumption
-type Row = {
-  name: string;
-  base: 'mg' | 'µL';
-  s: { start: string; v: number }[];
-  stock: number | null;
-  f: ReturnType<typeof forecast>;
-  batches: { code: string; date: string; v: number }[];
-};
+type Row = UseRow;
 
-/** What the modules report they took (0.42): one entry per record (a batch), with its planned amounts per chemical. */
-type UseReport = {
-  basis: string[];
-  events: { label: string; date: string; uses: { name: string; mg?: number; ul?: number }[] }[];
-};
-
-function Consumption({ inv, chems }: { inv: Inv; chems: Chemical[] }) {
+function Consumption({ inv, chems, first }: { inv: Inv; chems: Chemical[]; first?: string | null }) {
   const [rep, setRep] = useState<UseReport | null>(null),
     [p, setP] = useState<Period>('week'),
-    [open, setOpen] = useState<string | null>(null),
+    // 0.62: the Lab manager page opens a substance here
+    [open, setOpen] = useState<string | null>(first ?? null),
     [err, setErr] = useState('');
   useEffect(() => {
     api<UseReport>('/inventory/use')
       .then(setRep)
       .catch((e) => setErr(e.message));
   }, []);
-  const rows = useMemo<Row[]>(() => {
-    if (!rep) return [];
-    const by = new Map<string, { date: string; code: string; u: { mg?: number; ul?: number } }[]>();
-    for (const b of rep.events)
-      for (const u of b.uses) {
-        const k = u.name.trim();
-        if (!by.has(k)) by.set(k, []);
-        by.get(k)!.push({ date: b.date, code: b.label, u });
-      }
-    const n = p === 'week' ? 26 : 12,
-      start = (() => {
-        let s = periodStart(today(), p);
-        for (let i = 1; i < n; i++) {
-          const d = new Date(s + 'T00:00:00Z');
-          if (p === 'week') d.setUTCDate(d.getUTCDate() - 7);
-          else d.setUTCMonth(d.getUTCMonth() - 1);
-          s = d.toISOString().slice(0, 10);
-        }
-        return s;
-      })();
-    return [...by.entries()]
-      .map(([name, ev]) => {
-        const c = chems.find((x) => x.name.toLowerCase() === name.toLowerCase()),
-          dens = c?.d ?? null;
-        const liquid = c?.role === 'solvent' || ev.every((e) => !e.u.mg);
-        const base: 'mg' | 'µL' = liquid ? 'µL' : 'mg';
-        const s = series(
-          ev.map((e) => ({ date: e.date, v: amountIn(e.u, base, dens) })),
-          p,
-          start,
-          today(),
-        ).filter((x) => x.start >= start);
-        const boxes = inv.containers.filter(
-          (b) =>
-            b.status !== 'empty' &&
-            b.amount !== null &&
-            (b.chem_id === c?.id || b.name.toLowerCase() === name.toLowerCase()),
-        );
-        const parts = boxes.map((b) => toBase(b.amount!, b.unit, base, dens)),
-          stock = boxes.length ? parts.reduce<number>((a, v) => a + (v ?? 0), 0) : null;
-        return {
-          name,
-          base,
-          s,
-          stock,
-          f: forecast(s, stock ?? 0, p),
-          batches: ev.map((e) => ({ code: e.code, date: e.date, v: amountIn(e.u, base, dens) })),
-        };
-      })
-      .filter((r) => r.s.some((x) => x.v > 0))
-      .sort(
-        (a, b) =>
-          (a.stock === null ? 1 : 0) - (b.stock === null ? 1 : 0) ||
-          a.f.days - b.f.days ||
-          a.name.localeCompare(b.name),
-      );
-  }, [rep, p, inv, chems]);
+  useEffect(() => {
+    if (first) setOpen(first);
+  }, [first]);
+  const rows = useMemo<Row[]>(() => (rep ? consumptionRows(rep, inv.containers, chems, p) : []), [rep, p, inv, chems]);
   if (err) return <p className="err">{err}</p>;
   if (!rep) return <p className="mut">Reading what was used…</p>;
   const label = p === 'week' ? 'week' : 'month',

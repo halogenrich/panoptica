@@ -3855,56 +3855,43 @@ button.tag.off {
   height: 52px;
   border-radius: 14px;
 }
-/* the front view: a cabinet seen from the front, one rule per division */
-.front {
-  display: grid;
-  gap: 0;
-  border-left: 2px solid var(--sep);
-  border-right: 2px solid var(--sep);
-  padding: 0 8px;
+/* 0.62: a storage card is its name, its divisions and how many containers (the division bars are gone) */
+.area-card {
+  gap: 10px;
 }
-.front-row {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  column-gap: 8px;
-  padding-top: 7px;
-  border-bottom: 2px solid var(--sep);
-  font-size: 11.5px;
-  line-height: 14px;
+.area-name {
+  font-size: 15px;
+  overflow-wrap: anywhere;
 }
-.front-name {
+.area-divs {
+  margin: 0;
   color: var(--mut);
-  white-space: nowrap;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.front-n {
-  color: var(--mut);
+.area-n {
   font-variant-numeric: tabular-nums;
 }
-.front-bar {
-  grid-column: 1 / -1;
-  height: 7px;
-  margin-top: 3px;
-  border-radius: 2px 2px 0 0;
-  background: color-mix(in srgb, var(--ac) 55%, transparent);
+/* one search across every storage, and one inside a storage (0.62) */
+.inv-search {
+  flex: 1 1 320px;
+  max-width: 520px;
   min-width: 0;
 }
-.front-more {
-  font-size: 11.5px;
-  color: var(--mut);
-  padding-top: 4px;
+.inv-found .div-body {
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  background: var(--card);
+  padding: 4px 8px;
+  max-width: 980px;
 }
-.area-foot {
-  display: flex;
-  gap: 10px;
-  color: var(--mut);
+.area-find {
+  margin: 4px 0 14px;
 }
-.area-foot .alert {
-  color: var(--err);
-}
-.area-foot .alert.soft {
+.box-row .amt.low {
   color: var(--warn);
 }
 .area-page {
@@ -9734,39 +9721,46 @@ input.mono {
   width: 100%;
   max-width: 380px;
 }
-.arch-out {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  max-width: 420px;
-  border: 1px solid var(--sep);
-  border-radius: var(--r-lg);
+/* 0.62: the architecture drawn as a cross-section (the view, the editor's live output, the cards) */
+.arch-view {
+  max-width: 640px;
+  margin-top: 12px;
 }
-.arch-out li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--sep);
+.arch-draw {
+  display: block;
+  overflow: visible;
 }
-.arch-out li:first-child {
-  border-top: none;
+.arch-layer {
+  stroke: color-mix(in srgb, var(--fg) 25%, transparent);
+  stroke-width: 0.75;
 }
-.arch-out li.sub {
-  border-top-width: 3px;
-}
-.arch-art rect {
+.arch-draw.small .arch-layer {
   stroke: var(--card);
+}
+.arch-lead {
+  stroke: var(--mut);
   stroke-width: 1;
 }
-.arch-art-film {
-  fill: color-mix(in srgb, var(--fg) 22%, transparent);
+.arch-name {
+  font-size: 14px;
+  font-weight: 600;
+  fill: var(--fg);
 }
-.arch-art-metal {
-  fill: color-mix(in srgb, var(--fg) 55%, transparent);
+.arch-method {
+  font-size: 13px;
+  font-weight: 400;
+  fill: var(--mut);
 }
-.arch-art-sub {
-  fill: color-mix(in srgb, var(--fg) 9%, transparent);
+.arch-in {
+  font-size: 12px;
+  font-weight: 500;
+}
+.arch-light path {
+  fill: none;
+  stroke: #e0a100;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 @media (max-width: 520px) {
   .row.arch-row {
@@ -10783,4 +10777,282 @@ input.mono {
   font-size: calc(var(--u) * 20);
   font-weight: 600;
   color: var(--fg);
+}
+
+/* ---------------------------------------------------------------- Lab manager (0.62) */
+.mgr {
+  gap: 28px;
+}
+.mgr-head {
+  align-items: baseline;
+}
+.mgr-more {
+  justify-self: start;
+}
+/* consumption at a glance: a card per substance, those running out first */
+.use-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.use-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  text-align: left;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--sep);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.use-card:hover {
+  border-color: color-mix(in srgb, var(--ac) 45%, var(--sep));
+}
+.use-card:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 2px;
+}
+.use-card-n {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.use-card-c {
+  width: 100%;
+  height: 34px;
+  display: block;
+}
+.use-card-c rect {
+  fill: color-mix(in srgb, var(--ac) 70%, transparent);
+}
+.use-card-c rect.cur {
+  fill: color-mix(in srgb, var(--ac) 35%, transparent);
+}
+.use-card-c rect.z {
+  fill: var(--sep);
+}
+.use-card-l {
+  font-weight: 600;
+}
+.use-card-l.t-err {
+  color: var(--err);
+}
+.use-card-l.t-warn {
+  color: var(--warn);
+}
+.use-card-l.t-mut {
+  color: var(--mut);
+  font-weight: 500;
+}
+.use-card-s {
+  font-variant-numeric: tabular-nums;
+}
+/* equipment use: a column per day, time going down, the booked time in the equipment's colour */
+.mgr .eq-use-row {
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr) minmax(130px, auto);
+}
+.eq-use-title {
+  padding-bottom: 1px;
+  border-bottom: 3px solid var(--eq);
+  line-height: 1.25;
+}
+.eq-use-num {
+  display: grid;
+  gap: 1px;
+}
+.eq-use-num b {
+  font-size: 18px;
+}
+.eq-strip {
+  grid-area: bar;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  height: 56px;
+}
+.eq-strip.month {
+  gap: 2px;
+}
+.eq-day {
+  position: relative;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--mut) 11%, transparent);
+  overflow: hidden;
+}
+.eq-day.off {
+  background: none;
+  border: 1px dashed var(--sep);
+}
+.eq-day i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--eq);
+  min-height: 1px;
+}
+.eq-use-days {
+  padding: 0 0 2px;
+  border-bottom: 0;
+}
+.eq-use-days .eq-strip {
+  height: auto;
+}
+.eq-dlab {
+  font-size: 11.5px;
+  color: var(--mut);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.eq-strip.month .eq-dlab {
+  font-size: 10px;
+}
+.eq-dlab.off {
+  opacity: 0.6;
+}
+@media (max-width: 760px) {
+  .mgr .eq-use-row {
+    grid-template-columns: 1fr;
+  }
+  .eq-use-days > span {
+    display: none;
+  }
+  .eq-strip.month .eq-dlab:nth-child(odd) {
+    visibility: hidden;
+  }
+  .eq-strip.month {
+    gap: 1px;
+  }
+  .use-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* where lines of research split (0.62, Electronic Devices' part of Lab manager) */
+.splits {
+  display: grid;
+  gap: 12px;
+}
+.split {
+  margin: 0;
+  gap: 10px;
+}
+.split-head {
+  display: grid;
+  gap: 4px;
+}
+.split-lines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 600;
+}
+.split-diff {
+  width: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.split-diff th,
+.split-diff td {
+  border: 0;
+  vertical-align: top;
+}
+.split-head .link {
+  padding: 0;
+  white-space: normal;
+}
+.split-head .link:hover {
+  background: none;
+  text-decoration: underline;
+}
+.split-diff th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--mut);
+  padding: 2px 14px 2px 0;
+  white-space: nowrap;
+}
+.split-diff td {
+  padding: 2px 6px 2px 0;
+  overflow-wrap: anywhere;
+}
+.spread {
+  display: grid;
+  gap: 4px;
+}
+.spread-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(0, 3fr) minmax(150px, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.spread-label {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spread-track {
+  height: 20px;
+  position: relative;
+}
+.spread-track svg {
+  width: 100%;
+  height: 20px;
+  display: block;
+  overflow: visible;
+}
+.spread-w {
+  stroke: var(--c);
+  stroke-width: 1.5;
+}
+.spread-box {
+  fill: color-mix(in srgb, var(--c) 30%, transparent);
+  stroke: var(--c);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.spread-m {
+  stroke: var(--c);
+  stroke-width: 3;
+}
+.spread-num {
+  font-variant-numeric: tabular-nums;
+}
+.spread-axis {
+  margin-top: 2px;
+}
+.spread-ticks {
+  position: relative;
+  height: 16px;
+  border-top: 1px solid var(--sep);
+}
+.spread-ticks i {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: 11px;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .spread-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .spread-axis > span:first-child,
+  .spread-axis > span:last-child {
+    display: none;
+  }
+  .split-diff th {
+    white-space: normal;
+  }
 }

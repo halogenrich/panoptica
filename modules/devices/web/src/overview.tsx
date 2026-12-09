@@ -5,6 +5,7 @@ import type { OverviewPart, PersonHead, PersonProps, SumProps } from '@web/modul
 import { JvFigure } from './iv/JvFigure';
 import { fmt } from './iv/model';
 import { LabLines, LinesChart, type LineMeta, type LinePt } from './views/overview/lines';
+import { Variation } from './views/overview/variation';
 
 /**
  * Electronic Devices in the Overview (0.42; reworked in 0.60). Lab: the period's numbers, its best device with its J–V curve, the
@@ -320,6 +321,8 @@ function PersonExport({ m: p, who, onClose }: { m: PersonPage; who: PersonHead; 
 }
 
 export const devicesOverview: OverviewPart<Dev, PersonM, PersonPage> = {
+  // the Lab manager page's section (0.62): where lines of research split
+  Manager: Variation,
   // the best device has its own section under the numbers, with its J–V curve (design critique, 0.60: not twice)
   stats: (m) => {
     const L = m.lab;

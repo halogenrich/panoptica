@@ -328,6 +328,62 @@ export function personLines(uid: number, batchIds: number[]) {
   return { lineOfBatch, lines: ids.map((id) => meta(id, { id: uid })) };
 }
 
+/** Min, quartiles, median and max of the device PCEs on one side of a split (null when none was measured). */
+function spread(v: number[]) {
+  if (!v.length) return null;
+  const s = [...v].sort((a, b) => a - b),
+    q = (p: number) => {
+      const i = (s.length - 1) * p,
+        lo = Math.floor(i);
+      return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo);
+    };
+  return { n: s.length, min: s[0], q1: q(0.25), median: q(0.5), q3: q(0.75), max: s[s.length - 1] };
+}
+
+/**
+ * Where lines of research split (0.62, Lab manager, Richard: "Variation I meant the modification on devices, what makes a line
+ * split into two, but adding a spread bar would be interesting"): each line that started from a stack of another line, newest first,
+ * at most `n`. Before: the devices of the batches made from the stack it came from; after: the devices of the new line's batches.
+ * What changed is read by the page (the two stacks' recipes, as the lines chart's hover). Every batch counts: only those who see
+ * everything open this page.
+ */
+export function lineSplits(viewer: { id: number; all?: boolean }, n = 10) {
+  const { tree, byId, meta } = stackLines();
+  // newest first: stacks have no creation date, but their ids grow as they are made
+  const starts = [...tree.lines.keys()]
+    .map((id) => ({ id, parent: byId.get(id)!.parent_id }))
+    .filter((x): x is { id: number; parent: number } => x.parent != null && x.parent !== x.id && byId.has(x.parent))
+    .sort((a, b) => b.id - a.id)
+    .slice(0, n);
+  if (!starts.length) return [];
+  const sets = db
+    .prepare(
+      'SELECT id,name,date,created_at,links,owner_id,visibility FROM iv_sets WHERE deleted_at IS NULL AND stability_of IS NULL',
+    )
+    .all() as SetRow[];
+  const { groups } = groupDevices(sets),
+    batches = batchRows(),
+    pcesOf = (stacks: Set<number>) => {
+      const bs = batches.filter((b) => b.source != null && stacks.has(b.source));
+      const v = bs.flatMap((b) => groups.get('b' + b.id)?.pces ?? []);
+      const days = bs.map((b) => groups.get('b' + b.id)?.day).filter((d): d is string => !!d);
+      return { batches: days.length, first: days.sort()[0] ?? null, spread: spread(v) };
+    };
+  return starts.map(({ id, parent }) => {
+    const p = byId.get(parent)!,
+      s = byId.get(id)!,
+      from = tree.lineOf.get(parent)!;
+    return {
+      from: meta(from, viewer),
+      to: meta(id, viewer),
+      parent: { id: parent, name: canSee(viewer, p) ? p.name : `Private stack (${p.owner})` },
+      stack: { id, name: canSee(viewer, s) ? s.name : `Private stack (${s.owner})`, owner: s.owner },
+      before: pcesOf(new Set([parent])),
+      after: pcesOf(new Set(tree.lines.get(id) ?? [id])),
+    };
+  });
+}
+
 const Pick = z.object({ ids: z.array(z.number().int().positive()).max(200) });
 const Own = z.object({
   name: z.string().trim().max(80).nullable().optional(),
@@ -346,6 +402,13 @@ export function registerLines(app: FastifyInstance, auth: (need?: any) => any, b
       seeAll = u.role === 'admin' || !!u.manager || !!u.professor;
     const pick = db.prepare('SELECT ids FROM line_picks WHERE user_id=?').get(u.id) as { ids: string } | undefined;
     return { ...labLines(u, seeAll), shown: pick ? (JSON.parse(pick.ids) as number[]) : null };
+  });
+  /** Where lines split (0.62): the Lab manager page, for those who see everything. */
+  app.get('/api/lines/splits', { preHandler: auth() }, async (req: any, reply) => {
+    const u = req.user;
+    if (!(u.role === 'admin' || u.manager || u.professor))
+      return reply.code(403).send({ error: 'only admins, professors and Lab managers' });
+    return lineSplits(u);
   });
   /** Display mode's settings (admins): the lines the fourth screen can show, those with a shared batch (0.61.2). */
   app.get('/api/lines/screen', { preHandler: auth(true) }, async () =>
