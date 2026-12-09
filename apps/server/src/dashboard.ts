@@ -22,6 +22,49 @@ function workHours(from: Date, to: Date) {
   }
   return h;
 }
+type Day = { day: string; start: number; on: boolean; from: number; to: number };
+/** The period's days, each with its working hours (Lab setup), in the server's time, as the lab's calendar. */
+function dayGrid(from: Date, to: Date): Day[] {
+  const hours = lab().hours,
+    out: Day[] = [];
+  for (let d = new Date(from); d < to; d.setDate(d.getDate() + 1)) {
+    const w = workDayOf(hours, d),
+      p = (n: number) => String(n).padStart(2, '0');
+    out.push({
+      day: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+      start: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(),
+      on: !!w.on,
+      from: minutesOf(w.from),
+      to: minutesOf(w.to),
+    });
+  }
+  return out;
+}
+/**
+ * When an equipment was booked on each day (0.62, Equipment use's strips): minutes from midnight, overlapping bookings merged, so
+ * two people at the same time count once.
+ */
+function busyByDay(days: Day[], ks: { start: string; end: string }[]): [number, number][][] {
+  return days.map((d) => {
+    const end = d.start + 864e5,
+      spans = ks
+        .map((k) => [Math.max(new Date(k.start).getTime(), d.start), Math.min(new Date(k.end).getTime(), end)])
+        .filter(([a, b]) => b > a)
+        .map(([a, b]) => [Math.round((a - d.start) / 6e4), Math.round((b - d.start) / 6e4)] as [number, number])
+        .sort((x, y) => x[0] - y[0]),
+      out: [number, number][] = [];
+    for (const s of spans) {
+      const last = out[out.length - 1];
+      if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+      else out.push([...s]);
+    }
+    return out;
+  });
+}
+/** Minutes of `spans` inside a day's working hours (none on a day the lab does not work). */
+const inWindow = (spans: [number, number][], d: Day) =>
+  d.on ? spans.reduce((a, [x, y]) => a + Math.max(0, Math.min(y, d.to) - Math.max(x, d.from)), 0) : 0;
+
 /** An outcome is asked for this booking when it ends (a step of something; measuring equipment asks none). */
 const asksOutcome = (k: any) =>
   !!k.subject &&
@@ -180,18 +223,25 @@ export function registerDashboard(app: FastifyInstance, auth: (need?: any) => an
     }));
 
     // ---- equipment
-    const wh = workHours(from, to);
+    const wh = workHours(from, to),
+      days = dayGrid(from, to);
     const equipment = (
       db.prepare('SELECT id,name,color,role,art FROM equipment WHERE active=1 ORDER BY pos,id').all() as any[]
     ).map((e) => {
       const ks = books.filter((k) => k.equipment_id === e.id),
-        hours = ks.reduce((a, k) => a + hoursOf(k), 0);
+        hours = ks.reduce((a, k) => a + hoursOf(k), 0),
+        busy = busyByDay(days, ks),
+        // 0.62 (the group's feedback, Richard: "C"): busy = the working hours it was booked in, so 100 % is booked all of every
+        // working day. Overlapping bookings (people at the same time) count once; time booked outside the hours is not in it.
+        inHours = busy.reduce((a, b, i) => a + inWindow(b, days[i]), 0) / 60;
       const by: Record<string, number> = {};
       for (const k of ks) by[k.user_name] = (by[k.user_name] ?? 0) + hoursOf(k);
       return {
         ...e,
         hours,
-        use: wh ? hours / wh : 0,
+        inHours,
+        use: wh ? inHours / wh : 0,
+        busy,
         bookings: ks.length,
         byUser: Object.entries(by)
           .sort((x, y) => y[1] - x[1])
@@ -225,6 +275,8 @@ export function registerDashboard(app: FastifyInstance, auth: (need?: any) => an
       to: t,
       unit,
       lab: { hours: books.reduce((a, k) => a + hoursOf(k), 0), workHours: wh },
+      // the period's days with their working hours (minutes from midnight; null on a day the lab does not work): Equipment use
+      days: days.map((d) => ({ day: d.day, hours: d.on ? [d.from, d.to] : null })),
       people: lead ? people : [],
       // the lab's equipment for the lab; only what the people in view used, otherwise
       equipment: !lead ? [] : ids === null ? equipment : equipment.filter((e) => e.bookings > 0),

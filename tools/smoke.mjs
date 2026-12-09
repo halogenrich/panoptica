@@ -863,6 +863,25 @@ if (DEV) {
     'then the member sees the lab’s equipment use',
   );
   await call('PUT', `/api/users/${anaId}/tags`, { tags: [] });
+  // 0.62, Lab manager › Equipment use: the booked time by day, and the share of the working hours booked in them
+  const wk31 = `from=${new Date(2031, 0, 6).toISOString()}&to=${new Date(2031, 0, 13).toISOString()}&unit=week`;
+  const eu = (await call('GET', `/api/dashboard?${wk31}&scope=lab`)).j,
+    gbu = eu.equipment.find((e) => e.id === gb.j.id);
+  ok(
+    eu.days.length === 7 &&
+      eu.days[0].day === '2031-01-06' &&
+      eu.days.every((d) => d.hours === null || d.hours.length === 2),
+    'Equipment use: the week’s days, each with its working hours',
+  );
+  ok(
+    JSON.stringify(gbu.busy.slice(0, 2)) === JSON.stringify([[[540, 600]], [[600, 660]]]) &&
+      gbu.busy.slice(2).every((d) => d.length === 0),
+    'each equipment’s booked time by day, in minutes from midnight',
+  );
+  ok(
+    gbu.inHours <= gbu.hours && Math.abs(gbu.use - gbu.inHours / eu.lab.workHours) < 1e-9,
+    'busy is the booked share of the working hours',
+  );
 }
 
 console.log('Updates');
@@ -2490,6 +2509,24 @@ if (DEV) {
     db.prepare("SELECT COUNT(*) n FROM notifications WHERE kind='fork' AND user_id=?").get(adminId).n === before + 1 &&
       /branches: choose which continues its line/.test(told?.text ?? ''),
     'the owner of a stack that branches is told they can choose',
+  );
+  // 0.62, Lab manager: where lines split, with the devices on each side
+  ok((await asAna('GET', '/api/lines/splits')).s === 403, 'only those who see everything read where lines split');
+  const splits = (await call('GET', '/api/lines/splits')).j,
+    sp2 = splits.find((x) => x.to.id === S2);
+  ok(splits[0]?.to.id === S5 && splits[0].parent.id === S1, 'the newest split first, with the stack it came from');
+  ok(
+    sp2?.from.id === S1 &&
+      sp2.before.spread?.n === 1 &&
+      sp2.after.spread?.n === 2 &&
+      sp2.after.first === '2026-02-05' &&
+      sp2.after.spread.min <= sp2.after.spread.median &&
+      sp2.after.spread.median <= sp2.after.spread.max,
+    'before: the devices made from the stack it came from; after: the new line’s, with their spread',
+  );
+  ok(
+    splits[0].after.spread === null && splits[0].after.batches === 0,
+    'a new line with nothing measured has no spread',
   );
   // 0.61.2: the lines as the lab screen's fourth screen, picked in Display mode; shared batches only
   console.log('Lines on the lab screen; a pixel left out from the drawing (0.61.2)');

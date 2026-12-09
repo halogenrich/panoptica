@@ -3,6 +3,7 @@ import { Seg } from '@web/lib/ui';
 import { Section } from '../recipes/shared';
 import type { Kind } from '../recipes/types';
 import { METHODS, methodName, type Method } from '../stacks/model';
+import { defaultLook } from '../stacks/appearance';
 
 /**
  * An architecture (0.58): the layers a stack starts with, in order, and whether the device is p-i-n or n-i-p (J–V figures
@@ -94,37 +95,110 @@ function Editor({ d: raw, set }: { d: ArchD; set: (p: Partial<ArchD>) => void })
   );
 }
 
-/** The layers drawn as a stack, top first, each with its method. */
-function Layers({ d, small }: { d: ArchD; small?: boolean }) {
-  const top = [...archNorm(d).layers].reverse();
-  if (small) {
-    const h = Math.min(12, 84 / top.length),
-      y0 = 92 - 4 - h * top.length;
-    return (
-      <svg viewBox="0 0 150 92" width="150" height="92" aria-hidden className="arch-art">
-        {top.map((x, i) => (
-          <g key={i}>
-            <rect
-              x={x.m === 'Substrate' ? 12 : 22}
-              y={y0 + i * h}
-              width={x.m === 'Substrate' ? 126 : 106}
-              height={h}
-              className={'arch-art-' + (x.m === 'Metal evap' ? 'metal' : x.m === 'Substrate' ? 'sub' : 'film')}
-            />
-          </g>
-        ))}
-      </svg>
-    );
+// ---------------------------------------------------------------- the drawing (0.62)
+/** A layer's colour, as the stack's 3D view gives a layer of that kind (metal, perovskite, transport layers, glass). */
+function colourOf(x: ArchLayer) {
+  if (x.m === 'Substrate') return defaultLook({ kind: 'glass', name: x.n, mat: '' }).c;
+  if (x.m === 'Metal evap') {
+    const metal = /\b(au|ag|cu|al)\b|gold|silver|copper|alumin/i.exec(x.n)?.[0].toLowerCase() ?? '';
+    const mat = { gold: 'au', silver: 'ag', copper: 'cu' }[metal] ?? (metal.startsWith('alumin') ? 'al' : metal);
+    return defaultLook({ kind: 'metal', name: x.n, mat }).c;
   }
+  return defaultLook({ kind: 'film', name: x.n, mat: '' }).c;
+}
+/** Light text on dark layers, dark on light ones (the colours are the 3D view's, not the theme's). */
+const inkOn = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16),
+    l = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return l > 0.6 ? '#1d2127' : '#ffffff';
+};
+const cut = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+
+/**
+ * The stack as a cross-section (0.62, the group's feedback: the architecture window was "too barebones"): each layer in the colour
+ * the stack's 3D view gives its kind, the metal contact as two pads, the substrate with its conducting film when it names one (ITO,
+ * FTO), light coming in through the substrate, each layer's name and method beside it.
+ */
+export function Drawing({ d: raw, small }: { d: ArchD; small?: boolean }) {
+  const d = archNorm(raw),
+    top = [...d.layers].reverse(),
+    film = small ? Math.min(12, 70 / top.length) : 30,
+    sub = small ? film * 1.5 : 44,
+    W = small ? 150 : 620,
+    dw = small ? 126 : 220,
+    x0 = small ? 12 : 8,
+    y0 = small ? Math.max(4, 92 - 10 - film * (top.length - 1) - sub) : 8;
+  let y = y0;
+  const rows = top.map((x) => {
+    const h = x.m === 'Substrate' ? sub : film,
+      r = { x, y, h };
+    y += h;
+    return r;
+  });
+  const H = small ? 92 : y + 46;
   return (
-    <ol className="arch-out">
-      {top.map((x, i) => (
-        <li key={i} className={x.m === 'Substrate' ? 'sub' : ''}>
-          <b>{x.n || 'Unnamed layer'}</b>
-          <span className="mut">{methodName(x.m)}</span>
-        </li>
-      ))}
-    </ol>
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width={small ? W : '100%'}
+      height={small ? H : undefined}
+      className={'arch-draw' + (small ? ' small' : '')}
+      role={small ? undefined : 'img'}
+      aria-hidden={small || undefined}
+      aria-label={
+        small ? undefined : `${d.pol} stack, top to bottom: ${top.map((x) => x.n || 'unnamed layer').join(', ')}`
+      }
+    >
+      {rows.map(({ x, y, h }, i) => {
+        const c = colourOf(x),
+          metal = x.m === 'Metal evap',
+          conductor = x.m === 'Substrate' && /\b(ito|fto|azo|izo)\b/i.test(x.n),
+          ito = defaultLook({ kind: 'ito', name: '', mat: '' }).c;
+        return (
+          <g key={i}>
+            {metal ? (
+              <>
+                <rect x={x0 + dw * 0.08} y={y} width={dw * 0.34} height={h} fill={c} className="arch-layer" />
+                <rect x={x0 + dw * 0.58} y={y} width={dw * 0.34} height={h} fill={c} className="arch-layer" />
+              </>
+            ) : (
+              <rect x={x0} y={y} width={dw} height={h} fill={c} className="arch-layer" />
+            )}
+            {conductor && <rect x={x0} y={y} width={dw} height={Math.max(2, h * 0.16)} fill={ito} opacity={0.9} />}
+            {!small && (
+              <>
+                <line x1={x0 + dw + 6} x2={x0 + dw + 22} y1={y + h / 2} y2={y + h / 2} className="arch-lead" />
+                <text x={x0 + dw + 30} y={y + h / 2} dominantBaseline="central" className="arch-name">
+                  {cut(x.n || 'Unnamed layer', 30)}
+                  <tspan className="arch-method"> · {methodName(x.m)}</tspan>
+                </text>
+                {!metal && h >= 24 && (
+                  <text
+                    x={x0 + dw / 2}
+                    y={y + h / 2}
+                    dominantBaseline="central"
+                    textAnchor="middle"
+                    className="arch-in"
+                    fill={inkOn(c)}
+                  >
+                    {cut(x.n, 22)}
+                  </text>
+                )}
+              </>
+            )}
+          </g>
+        );
+      })}
+      {!small && (
+        <g className="arch-light" transform={`translate(${x0 + dw / 2} ${y + 8})`}>
+          {[-50, 0, 50].map((dx) => (
+            <path key={dx} d={`M${dx} 28 V4 M${dx - 5} 10 L${dx} 3 L${dx + 5} 10`} />
+          ))}
+          <text x={74} y={22} className="arch-method">
+            light
+          </text>
+        </g>
+      )}
+    </svg>
   );
 }
 
@@ -135,7 +209,9 @@ function Output({ d: raw }: { d: ArchD }) {
       <p className="headline">
         {d.pol} <span className="mut">· {d.layers.length} layers</span>
       </p>
-      <Layers d={d} />
+      <div className="arch-view">
+        <Drawing d={d} />
+      </div>
     </>
   );
 }
@@ -150,7 +226,7 @@ export const architecture: Kind<ArchD> = {
   noRuns: true,
   // the output is the whole design: a key-facts column would list the same layers again
   wideView: true,
-  Visual: ({ d }) => <Layers d={d} small />,
+  Visual: ({ d }) => <Drawing d={d} small />,
   summary: (raw) => {
     const d = archNorm(raw);
     return `${d.pol} · ${d.layers.length} layers`;

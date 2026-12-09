@@ -10,7 +10,9 @@ export type Route = { view: string; id: number | null };
 
 export function parseRoute(hash = window.location.hash): Route | null {
   const m = hash.match(/^#\/([a-z0-9]+)(?:\/(\d+))?\/?$/i);
-  return m ? { view: m[1], id: m[2] ? +m[2] : null } : null;
+  if (!m) return null;
+  // 0.62: Equipment use became Lab manager; links made before still open it
+  return { view: m[1] === 'equse' ? 'manager' : m[1], id: m[2] ? +m[2] : null };
 }
 export const routeHash = (view: string, id?: number | null) => `#/${view}${id ? '/' + id : ''}`;
 let labUrl = '';

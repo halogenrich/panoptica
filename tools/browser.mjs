@@ -460,7 +460,7 @@ try {
         const items = await page.locator('nav.side .navitem').allTextContents();
         expect(
           items.map((x) => x.trim()).join(',') ===
-            'Lab,Students,My progress,Equipment use,Display mode,Calendar,Inventory,Equipment,Trash',
+            'Lab,Students,My progress,Lab manager,Display mode,Calendar,Inventory,Equipment,Trash',
           'core menu: ' + items.join(', '),
         );
         return;
@@ -1101,7 +1101,7 @@ try {
 
   await step(
     CORE
-      ? 'Overview: the Lab page’s equipment time; Students, Equipment use and Lab screen for an admin (0.60)'
+      ? 'Overview: the Lab page’s equipment time; Students, Lab manager and Lab screen for an admin (0.60, 0.62)'
       : 'Overview: the Lab page’s numbers; My progress exports its slide with the box plot chosen (0.60)',
     async () => {
       const shot = async (name) => {
@@ -1178,8 +1178,30 @@ try {
       await page.locator('.ov-person h2').getByText('Grace Hopper').waitFor();
       await page.getByRole('button', { name: '‹ Students' }).click();
       await yours.waitFor();
-      await nav('Equipment use');
-      await page.locator('.eq-use-row').filter({ hasText: 'Spin coater A' }).waitFor();
+      // Lab manager (0.62, was Equipment use): consumption at a glance, and each equipment's days as a strip
+      await nav('Lab manager');
+      await page.getByRole('heading', { name: 'Consumption, last 90 days' }).waitFor();
+      await page.getByRole('heading', { name: 'Equipment use' }).waitFor();
+      const spin = page.locator('.eq-use-row').filter({ hasText: 'Spin coater A' });
+      await spin.waitFor();
+      expect((await spin.locator('.eq-day').count()) === 7, 'a week’s strip is not seven days');
+      await page.waitForTimeout(600); // the page fades in
+      await shot('lab-manager.png');
+      if (process.env.SHOTS) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.waitForTimeout(300);
+        await shot('lab-manager-dark.png');
+        await page.emulateMedia({ colorScheme: 'light' });
+        const vp = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(300);
+        await shot('lab-manager-390.png');
+        await page.setViewportSize(vp);
+      }
+      // an address made before 0.62 still opens it
+      await page.evaluate(() => (location.hash = '#/equse'));
+      await page.reload();
+      await page.getByRole('heading', { name: 'Equipment use' }).waitFor();
       // Display mode: the screen as on the TV, in this window, and back (0.60.1)
       await nav('Display mode');
       await page.locator('.ls-time').waitFor();
@@ -1296,6 +1318,16 @@ try {
         await page.locator('.tree-line').getByText('Continues the line “Main line”').waitFor();
         await page.locator('.tree-line').getByText('Starts the line “Line A v2”').waitFor();
         await shot('lines-history.png');
+        // Lab manager (0.62): where the lines split, what changed and each side's devices
+        await page.keyboard.press('Escape');
+        await nav('Lab manager');
+        const split = page.locator('.split').filter({ has: page.locator('.line-key', { hasText: 'Line A v2' }) });
+        await split.waitFor();
+        await split.locator('.split-diff').getByText('by hand: Line A v2').waitFor();
+        expect((await split.locator('.spread-row:not(.spread-axis)').count()) === 2, 'a split has no two spread bars');
+        await page.waitForTimeout(600); // the page fades in
+        await shot('lab-manager-splits.png');
+        await page.evaluate((id) => (location.hash = '#/stk/' + id), A);
         const L = (await api('GET', '/lines')).j;
         expect(
           L.points.find((p) => p.name === 'Line branch batch')?.line === A &&
@@ -1525,6 +1557,55 @@ try {
       'the new substance, its control or its place is wrong',
     );
   });
+
+  await step(
+    'Storage: one search across every storage, and one in a storage, neither taking the cursor (0.62)',
+    async () => {
+      // a division with a container in it (the import above puts its containers in the storage, in no division)
+      const cab = (await api('GET', '/inventory')).j.areas.find((x) => x.name === 'Browser cabinet');
+      const shelf = (await api('POST', `/inventory/areas/${cab.id}/shelves`, { name: 'Top shelf' })).j;
+      expect(!!shelf?.id, 'the division was not added');
+      const put = await api('POST', '/inventory/containers', {
+        name: 'Browser iodide',
+        cas: '7681-82-5',
+        amount: 20,
+        size: 50,
+        unit: 'g',
+        area_id: cab.id,
+        shelf_id: shelf.id,
+      });
+      expect(put.s === 200, 'the container was not added to the division');
+      await nav('Equipment');
+      await nav('Inventory');
+      await page.getByRole('tab', { name: 'Storage', exact: true }).click();
+      const all = page.getByRole('searchbox', { name: 'Find a chemical in every storage' });
+      await all.waitFor();
+      expect(!(await all.evaluate((el) => el === document.activeElement)), 'the search took the cursor by itself');
+      expect((await page.locator('.front').count()) === 0, 'the division bars are still on the cards');
+      const card = page.locator('.area-card').filter({ hasText: 'Browser cabinet' });
+      await card.locator('.area-divs', { hasText: 'Top shelf' }).waitFor();
+      // by CAS without its dashes: the container, its storage › division and what is left
+      await all.fill('7681825');
+      const hit = page.locator('.box-row.found').filter({ hasText: 'Browser cabinet › Top shelf' });
+      await hit.first().waitFor();
+      await hit.first().locator('.amt', { hasText: '20' }).waitFor();
+      if (process.env.SHOTS) await page.screenshot({ path: join(root, 'out', 'storage-search.png'), fullPage: true });
+      await all.fill('');
+      await card.click();
+      const one = page.getByRole('searchbox', { name: 'Find in Browser cabinet' });
+      await one.waitFor();
+      expect(!(await one.evaluate((el) => el === document.activeElement)), 'the storage’s search took the cursor');
+      await one.fill('solvent');
+      await page.locator('.division .box-row').filter({ hasText: 'Browser solvent' }).waitFor();
+      expect(
+        (await page.locator('.division .box-row').filter({ hasText: 'Browser salt' }).count()) === 0,
+        'the storage’s search did not narrow the list',
+      );
+      if (process.env.SHOTS)
+        await page.screenshot({ path: join(root, 'out', 'storage-card-search.png'), fullPage: true });
+      await page.getByRole('button', { name: '‹ All storage' }).click();
+    },
+  );
 
   await step('a substance is picked by typing its short name; a possible duplicate is merged (0.54)', async () => {
     await api('POST', '/inventory/containers', {
@@ -1962,6 +2043,12 @@ try {
           (await page.getByRole('textbox', { name: 'Layer 1 name' }).inputValue()) === 'Metal contact',
           'the layers are not listed top first',
         );
+        // 0.62: the stack drawn in the output beside the list, following each change
+        const drawing = page.locator('svg.arch-draw[role=img]');
+        await drawing.locator('text.arch-name', { hasText: 'Metal contact' }).waitFor();
+        await page.getByRole('textbox', { name: 'Layer 1 name' }).fill('Silver contact');
+        await drawing.locator('text.arch-name', { hasText: 'Silver contact' }).waitFor();
+        await page.getByRole('textbox', { name: 'Layer 1 name' }).fill('Metal contact');
         if (process.env.SHOTS) {
           await page.screenshot({ path: join(root, 'out', 'architecture-edit.png') });
           await page.emulateMedia({ colorScheme: 'dark' });
@@ -1975,6 +2062,9 @@ try {
           await page.setViewportSize(vp);
         }
         await page.getByRole('button', { name: 'Cancel' }).click();
+        const discard = page.getByRole('button', { name: 'Discard', exact: true });
+        if (await discard.count()) await discard.click();
+        await page.locator('.arch-view svg.arch-draw[role=img]').waitFor();
         if (process.env.SHOTS) await page.screenshot({ path: join(root, 'out', 'architecture-view.png') });
         await page.getByRole('button', { name: 'Close' }).click();
         if (process.env.SHOTS) await page.screenshot({ path: join(root, 'out', 'architectures.png') });
@@ -1999,6 +2089,53 @@ try {
       await page.getByRole('tab', { name: 'Consumption', exact: true }).click();
       if (CORE) await page.getByText('No reagent use in the last 26 weeks.').waitFor();
       else await page.getByText(/From the recipes of 0 running and done batches/).waitFor();
+    },
+  );
+
+  await step(
+    'Lab manager: consumption at a glance, those running out first; a card opens it in Inventory (0.62)',
+    async () => {
+      // what a module reports it took, made up here: the browser has no batch that used anything
+      const day = (k) => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10);
+      const events = [];
+      for (let k = 3; k < 88; k += 7)
+        events.push({
+          label: 'B' + k,
+          date: day(k),
+          uses: [
+            { name: 'Browser salt', mg: 2500 + (k % 3) * 400 },
+            { name: 'N,N-Dimethylformamide', ul: 900 },
+          ],
+        });
+      await page.route('**/api/inventory/use', (r) =>
+        r.fulfill({ json: { basis: ['Made up for the browser test.'], events } }),
+      );
+      await nav('Lab manager');
+      const salt = page.locator('.use-card').filter({ hasText: 'Browser salt' });
+      await salt.locator('.use-card-l', { hasText: /^Lasts about \d+ weeks?$/ }).waitFor();
+      await page.locator('.use-card').filter({ hasText: 'DMF' }).waitFor();
+      expect((await salt.locator('.use-card-c rect').count()) === 13, 'the chart is not 13 weeks');
+      expect(
+        (await page.locator('.use-card').first().textContent()).includes('Browser salt'),
+        'the one running out first is not first',
+      );
+      if (process.env.SHOTS) {
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: join(root, 'out', 'lab-manager-consumption.png') });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(root, 'out', 'lab-manager-consumption-dark.png') });
+        await page.emulateMedia({ colorScheme: 'light' });
+        const vp = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: join(root, 'out', 'lab-manager-consumption-390.png') });
+        await page.setViewportSize(vp);
+      }
+      await salt.click();
+      await page.getByRole('tab', { name: 'Consumption', exact: true, selected: true }).waitFor();
+      await page.locator('.use-detail .use-title', { hasText: 'Browser salt' }).waitFor();
+      await page.unroute('**/api/inventory/use');
     },
   );
 

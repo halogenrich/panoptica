@@ -2,6 +2,15 @@
 
 Each section becomes the notes of its GitHub release (the release workflow takes the section whose heading starts with the version).
 
+## 0.62.0 (2026-12-09)
+
+- **Lab manager**, in the Overview, replaces Equipment use, for admins, professors and Lab managers. It has three parts:
+  - **Consumption, last 90 days**: a card for each substance the lab used, with its use week by week and how long what is left lasts at that rate. The ones running out first come first. A card opens the substance in Inventory › Consumption.
+  - **Where lines of research split**: each time a new line started from a stack of another line, what changed in the recipes, and a bar of the devices' PCE on each side (lowest to highest, the middle half and the median), so you can see whether the change helped.
+  - **Equipment use**: each piece of equipment's share of the lab's working hours that was booked (100 % means booked for all of every working day), and a strip with the booked hours of each day. People booked at the same time count once. Time booked outside working hours is shown separately. The slide is redrawn the same way.
+- **Storage** (Inventory): one search at the top finds a chemical in every storage by its name, short name, CAS number or barcode. Each result says which storage and division it is in, and how much is left. The cards now show only the storage's name, its divisions and how many containers it holds; the bars per division are gone. Inside a storage, a search looks only there. Neither search takes the cursor until you click it.
+- **Architectures** are drawn as a stack: each layer in its colour, the metal contact as pads, light coming in through the substrate, and each layer's name and method beside it. While editing, the drawing sits beside the list of layers and follows each change. Cards show the same drawing, smaller.
+
 ## 0.61.2 (2026-12-02)
 
 - **Whose things show**: recipes, stacks, designs, batches, J–V measurements, lifetime runs and comparisons have a button beside their filters with one toggle per person who made something there, you first. Pick people to show only theirs; **Everyone** shows all again. The choice is kept per list in this browser. Every card and row names its owner. The **Mine** choice on recipes, stacks and designs is now **You** in that button.

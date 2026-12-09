@@ -1,10 +1,13 @@
 import EquipmentArt, { artOf } from '../lib/EquipmentArt';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { fmtAmount } from '@psc/core';
+import { consumptionRows, type UseReport, type UseRow } from '../lib/consumption';
+import { chemShort, type Chemical } from './common';
 import { useRefresh } from '../lib/trash';
 import { api } from '../api';
 import Avatar from '../lib/Avatar';
 import { Seg } from '../lib/ui';
-import { INK, SlideButtons, SlideFrame, useSlide } from './overview/slides';
+import { INK, MUT, RULE, SlideButtons, SlideFrame, useSlide } from './overview/slides';
 import { More, Stats, endOf, hrs, periodName, plural, seen, startOf, type Unit } from './overview/parts';
 import { MeCtx, type Tag } from '../ctx';
 import type { CoreDash, Open, OverviewPart, Stat, Who } from '../modules/types';
@@ -16,7 +19,8 @@ import type { CoreDash, Open, OverviewPart, Stat, Who } from '../modules/types';
  * - Students: one card per person the viewer may follow; a card opens their progress. Professors, admins and Lab managers see
  *   everyone; a supervisor or co-supervisor their own students.
  * - My progress: one person's work over all time, and its slide. Their own for everyone; anyone's from Students.
- * - Equipment use: how busy each instrument was and the steps that did not go as planned (until 0.62 reworks it).
+ * - Lab manager (0.62, was Equipment use): consumption at a glance, the modules' part (where lines of research split), and how
+ *   busy each equipment was by day, with the steps that did not go as planned.
  * The Summary of 0.42 (opening sentences, efficiency over time, Export for a presentation) is gone (Richard, 18 Nov).
  */
 
@@ -41,7 +45,11 @@ type Eq = {
   name: string;
   color: string;
   hours: number;
+  /** booked inside the working hours, overlaps once (0.62) */
+  inHours: number;
   use: number;
+  /** booked time on each of the period's days, minutes from midnight (0.62) */
+  busy: [number, number][][];
   bookings: number;
   byUser: { name: string; hours: number }[];
   done: number;
@@ -49,6 +57,8 @@ type Eq = {
   canceled: number;
 };
 type Dash = CoreDash & {
+  /** the period's days with their working hours in minutes (null: the lab does not work that day) (0.62) */
+  days: { day: string; hours: [number, number] | null }[];
   people: Person[];
   equipment: Eq[];
   m: Record<string, any>;
@@ -72,7 +82,7 @@ type PersonPage = {
 export const seesAll = (me: { role: string; manager?: boolean; professor?: boolean }) =>
   me.role === 'admin' || !!me.manager || !!me.professor;
 
-// ------------------------------------------------------------------ the period (Lab, Equipment use)
+// ------------------------------------------------------------------ the period (Lab, Lab manager › Equipment use)
 /** Week or month, remembered in this browser; ‹ › move by one; "This week" comes back. */
 function usePeriod() {
   const [unit, setUnit] = useState<Unit>(() => {
@@ -387,28 +397,190 @@ function Setbacks({
   );
 }
 
+// ------------------------------------------------------------------ Lab manager
+/**
+ * Lab manager (0.62, replacing Equipment use; admins, professors and Lab managers): what the lab is using up, what changed where a
+ * line of research split (a module's part), and how busy each equipment was.
+ */
+export function LabManager({ open, parts }: { open: Open; parts: Part[] }) {
+  const { me } = useContext(MeCtx);
+  if (!seesAll(me)) return <p className="mut">Admins, professors and Lab managers see the Lab manager page.</p>;
+  return (
+    <div className="ov-body mgr">
+      <ConsumptionGlance open={open} />
+      {parts.map((x) => x.Manager && <x.Manager key={x.id} open={open} />)}
+      <EquipmentUse />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ consumption at a glance
+type InvLite = {
+  containers: { name: string; chem_id: number | null; amount: number | null; unit: string; status: string }[];
+};
+/** How long the stock lasts, in words: the weeks at the last 12 weeks' rate. */
+function lasts(r: UseRow) {
+  if (r.stock === null) return { text: 'No container', tone: 'mut' };
+  if (r.stock <= 0) return { text: 'Out of stock', tone: 'err' };
+  const w = r.f.periods;
+  if (!Number.isFinite(w)) return { text: 'Not used lately', tone: 'mut' };
+  if (w < 1) return { text: 'Lasts less than a week', tone: 'err' };
+  if (w > 104) return { text: 'Lasts over two years', tone: '' };
+  const n = Math.round(w);
+  return { text: `Lasts about ${n} week${n === 1 ? '' : 's'}`, tone: w < 4 ? 'err' : w < 8 ? 'warn' : '' };
+}
+/**
+ * Consumption at a glance (0.62, the group's feedback): each substance used in the last 13 weeks (about 90 days) as a small chart
+ * by week, and how long what is left lasts at the rate of the last 12 complete weeks. Those running out first come first; a card
+ * opens Inventory › Consumption on it.
+ */
+function ConsumptionGlance({ open }: { open: Open }) {
+  const [rep, setRep] = useState<UseReport | null>(null),
+    [inv, setInv] = useState<InvLite | null>(null),
+    [chems, setChems] = useState<Chemical[]>([]),
+    [all, setAll] = useState(false),
+    [err, setErr] = useState('');
+  const load = () => {
+    Promise.all([api<UseReport>('/inventory/use'), api<InvLite>('/inventory'), api<Chemical[]>('/chemicals')])
+      .then(([u, i, c]) => {
+        setRep(u);
+        setInv(i);
+        setChems(c);
+      })
+      .catch((e) => setErr(e.message));
+  };
+  useEffect(load, []);
+  useRefresh(load, ['inventory', 'batches']);
+  const rows = useMemo(
+    () => (rep && inv ? consumptionRows(rep, inv.containers, chems, 'week', 13, 12) : []),
+    [rep, inv, chems],
+  );
+  const shown = all ? rows : rows.slice(0, 8);
+  return (
+    <section className="ov-sec">
+      <div className="inline mgr-head">
+        <h3 className="ov-h">Consumption, last 90 days</h3>
+        <div className="grow" />
+        <button className="link small" onClick={() => open('chem', null, { use: '' })}>
+          All consumption
+        </button>
+      </div>
+      {err ? (
+        <p className="err">{err}</p>
+      ) : !rep || !inv ? (
+        <p className="mut">Reading what was used…</p>
+      ) : !rows.length ? (
+        <p className="mut">Nothing taken from the inventory in the last 90 days.</p>
+      ) : (
+        <>
+          <div className="use-cards">
+            {shown.map((r) => {
+              const l = lasts(r),
+                max = Math.max(...r.s.map((x) => x.v), 1e-9);
+              return (
+                <button key={r.name} className="use-card" onClick={() => open('chem', null, { use: r.name })}>
+                  <b className="use-card-n" title={r.name}>
+                    {chemShort(chems, r.name)}
+                  </b>
+                  <svg className="use-card-c" viewBox="0 0 130 34" preserveAspectRatio="none" aria-hidden>
+                    {r.s.map((x, i) => (
+                      <rect
+                        key={x.start}
+                        x={i * 10 + 0.5}
+                        y={34 - Math.max(x.v > 0 ? 2 : 1, (x.v / max) * 32)}
+                        width={8}
+                        height={Math.max(x.v > 0 ? 2 : 1, (x.v / max) * 32)}
+                        className={x.v > 0 ? (i === r.s.length - 1 ? 'cur' : '') : 'z'}
+                      />
+                    ))}
+                  </svg>
+                  <span className={'use-card-l t-' + (l.tone || 'ok')}>{l.text}</span>
+                  <span className="use-card-s mut small">
+                    {r.stock !== null ? `${fmtAmount(r.stock, r.base)} left` : 'Not in a container'}
+                    {r.f.rate > 0 ? ` · ${fmtAmount(r.f.rate, r.base)} a week` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {rows.length > 8 && (
+            <button className="link small mgr-more" onClick={() => setAll(!all)}>
+              {all ? 'Show the first 8' : `Show all ${rows.length}`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 // ------------------------------------------------------------------ Equipment use
-export function EquipmentUse() {
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const dm = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const wd = (day: string) => WD[(new Date(day + 'T12:00:00').getDay() + 6) % 7];
+const hm = (m: number) => `${pad2(Math.floor(m / 60) % 24)}:${pad2(m % 60)}`;
+/** The hours the strips show: from the earliest start to the latest end of the lab's working days (8 to 18 when none). */
+function span(days: Dash['days']) {
+  const on = days.filter((d) => d.hours);
+  return on.length
+    ? [Math.min(...on.map((d) => d.hours![0])), Math.max(...on.map((d) => d.hours![1]))]
+    : [8 * 60, 18 * 60];
+}
+const minutes = (spans: [number, number][]) => spans.reduce((a, [x, y]) => a + y - x, 0);
+
+/**
+ * One equipment's days (0.62, the group's feedback, Richard: "C"): a column per day, time going down over the lab's working hours;
+ * the booked time in the equipment's colour. A day the lab does not work is left blank unless something was booked.
+ */
+function Strip({ e, days, unit }: { e: Eq; days: Dash['days']; unit: Unit }) {
+  const [a, b] = span(days);
+  return (
+    <div
+      className={'eq-strip' + (unit === 'month' ? ' month' : '')}
+      role="img"
+      aria-label={`${e.name}, booked time by day`}
+    >
+      {days.map((d, i) => {
+        const busy = e.busy[i] ?? [],
+          shown = busy.map(([x, y]) => [Math.max(x, a), Math.min(y, b)]).filter(([x, y]) => y > x);
+        return (
+          <span
+            key={d.day}
+            className={'eq-day' + (d.hours ? '' : ' off')}
+            title={`${wd(d.day)} ${dm(d.day)}: ${busy.length ? `${hrs(minutes(busy) / 60)} booked (${busy.map(([x, y]) => `${hm(x)}–${hm(y)}`).join(', ')})` : 'nothing booked'}${d.hours ? '' : ', not a working day'}`}
+          >
+            {shown.map(([x, y], k) => (
+              <i key={k} style={{ top: `${((x - a) / (b - a)) * 100}%`, height: `${((y - x) / (b - a)) * 100}%` }} />
+            ))}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function EquipmentUse() {
   const p = usePeriod(),
     { d, err } = useDash('lab', p),
     sl = useSlide(),
-    { me } = useContext(MeCtx);
-  if (!seesAll(me)) return <p className="mut">Admins, professors and Lab managers see equipment use.</p>;
-  const max = d ? Math.max(1, ...d.equipment.map((e) => e.hours)) : 1,
     period = p.unit === 'week' ? 'this week' : 'this month',
     g = d?.digest;
+  const used = d ? d.equipment.reduce((a, e) => a + e.inHours, 0) : 0,
+    cap = d ? d.lab.workHours * Math.max(1, d.equipment.length) : 0;
   return (
-    <div className="ov">
+    <section className="ov-sec">
+      <h3 className="ov-h">Equipment use</h3>
       {p.bar}
       {err && <p className="err">{err}</p>}
       {!d ? (
         !err && <p className="mut">Loading…</p>
       ) : (
-        <div className="ov-body">
+        <>
           <div className="ov-intro">
             <p className="ov-lede">
               {d.lab.hours
-                ? `${hrs(d.lab.hours)} of equipment time booked ${period}.`
+                ? `${hrs(d.lab.hours)} of equipment time booked ${period}${cap ? `, ${Math.round((used / cap) * 100)} % of all equipment's working hours` : ''}.`
                 : `No equipment booked ${period}.`}
             </p>
             <SlideButtons
@@ -417,28 +589,9 @@ export function EquipmentUse() {
                   <SlideFrame
                     svgRef={sl.ref}
                     title="Equipment use"
-                    sub={`${p.label}, booked hours (share of the lab's working hours)`}
+                    sub={`${p.label}, share of the lab's working hours booked, and the booked time by day`}
                   >
-                    <g transform="translate(110 320)">
-                      {d.equipment.map((e, i) => (
-                        <g key={e.id} transform={`translate(0 ${i * 86})`}>
-                          <text y={34} fontSize={34} fill={INK}>
-                            {e.name}
-                          </text>
-                          <rect
-                            x={640}
-                            y={6}
-                            width={Math.max(4, (e.hours / max) * 900)}
-                            height={40}
-                            rx={6}
-                            fill={e.color}
-                          />
-                          <text x={660 + Math.max(4, (e.hours / max) * 900)} y={36} fontSize={30} fill={INK}>
-                            {hrs(e.hours)} ({Math.round(e.use * 100)} %)
-                          </text>
-                        </g>
-                      ))}
-                    </g>
+                    <EquipmentSlide d={d} />
                   </SlideFrame>,
                   `equipment-${d.from.slice(0, 10)}`,
                   as,
@@ -448,22 +601,30 @@ export function EquipmentUse() {
           </div>
           <section className="group">
             <div className="eq-use">
+              <div className="eq-use-row eq-use-days" aria-hidden>
+                <span />
+                <div className={'eq-strip' + (p.unit === 'month' ? ' month' : '')}>
+                  {d.days.map((x) => (
+                    <span key={x.day} className={'eq-dlab' + (x.hours ? '' : ' off')}>
+                      {p.unit === 'week' ? `${wd(x.day)} ${x.day.slice(8, 10)}` : +x.day.slice(8, 10)}
+                    </span>
+                  ))}
+                </div>
+                <span />
+              </div>
               {d.equipment.map((e) => (
                 <div key={e.id} className="eq-use-row" style={{ '--eq': e.color } as React.CSSProperties}>
                   <div className="eq-use-name">
-                    <EquipmentArt kind={artOf(e)} size={40} />
-                    <b>{e.name}</b>
+                    <EquipmentArt kind={artOf(e)} size={36} />
+                    <b className="eq-use-title">{e.name}</b>
                   </div>
-                  <div
-                    className="eq-use-bar"
-                    title={`${hrs(e.hours)} booked, ${Math.round(e.use * 100)} % of weekday working hours`}
-                  >
-                    <i style={{ width: `${(e.hours / max) * 100}%` }} />
-                  </div>
+                  <Strip e={e} days={d.days} unit={p.unit} />
                   <div className="eq-use-num">
-                    <b>{e.hours ? hrs(e.hours) : '—'}</b>{' '}
+                    <b>{e.inHours || e.hours ? `${Math.round(e.use * 100)} %` : '—'}</b>
                     <span className="mut small">
-                      {e.hours ? `busy ${Math.round(e.use * 100)} % of the time` : 'not booked'}
+                      {e.hours
+                        ? `${hrs(e.inHours)} of ${hrs(d.lab.workHours)}${e.hours - e.inHours >= 0.5 ? `, ${hrs(e.hours - e.inHours)} outside` : ''}`
+                        : 'not booked'}
                     </span>
                   </div>
                   {e.byUser.length > 0 && (
@@ -476,8 +637,8 @@ export function EquipmentUse() {
               ))}
             </div>
             <p className="mut small ov-foot">
-              Busy = booked time out of the lab's working hours ({d.lab.workHours} h this {d.unit}, set under Lab
-              setup).
+              100 % is booked for all of every working day ({hrs(d.lab.workHours)} this {d.unit}, set under Lab setup).
+              People booked at the same time count once.
             </p>
           </section>
           {g && g.setbacks.length > 0 && (
@@ -489,9 +650,80 @@ export function EquipmentUse() {
               outcome is not filled in yet. The person who booked it is asked when they open the app.
             </p>
           )}
-        </div>
+        </>
       )}
       {sl.holder}
-    </div>
+    </section>
+  );
+}
+
+/** The slide: a row per equipment with its share of the working hours and its days, as on the page. */
+function EquipmentSlide({ d }: { d: Dash }) {
+  const [a, b] = span(d.days),
+    n = d.equipment.length,
+    rowH = Math.min(96, Math.floor(700 / Math.max(1, n))),
+    x0 = 760,
+    W = 1810 - x0,
+    cw = W / d.days.length,
+    gap = Math.min(6, cw * 0.18),
+    month = d.unit === 'month';
+  return (
+    <g transform="translate(0 300)">
+      {d.days.map((x, i) =>
+        !month || i % 2 === 0 || d.days.length < 20 ? (
+          <text key={x.day} x={x0 + i * cw + cw / 2} y={-14} fontSize={month ? 20 : 24} fill={MUT} textAnchor="middle">
+            {month ? +x.day.slice(8, 10) : `${wd(x.day)} ${x.day.slice(8, 10)}`}
+          </text>
+        ) : null,
+      )}
+      {d.equipment.map((e, i) => {
+        const y = i * rowH,
+          h = rowH - 18;
+        return (
+          <g key={e.id} transform={`translate(0 ${y})`}>
+            <text x={110} y={h / 2 + 4} fontSize={Math.min(34, rowH * 0.4)} fill={INK} dominantBaseline="middle">
+              {e.name.length > 26 ? e.name.slice(0, 25) + '…' : e.name}
+            </text>
+            <text
+              x={720}
+              y={h / 2 + 4}
+              fontSize={Math.min(34, rowH * 0.4)}
+              fontWeight={700}
+              fill={INK}
+              textAnchor="end"
+              dominantBaseline="middle"
+            >
+              {e.inHours || e.hours ? `${Math.round(e.use * 100)} %` : '—'}
+            </text>
+            {d.days.map((x, k) => (
+              <g key={x.day} transform={`translate(${x0 + k * cw + gap / 2} 0)`}>
+                <rect
+                  width={cw - gap}
+                  height={h}
+                  fill={x.hours ? '#f1f2f4' : '#fff'}
+                  stroke={x.hours ? 'none' : RULE}
+                  strokeDasharray={x.hours ? undefined : '4 4'}
+                />
+                {(e.busy[k] ?? [])
+                  .map(([p, q]) => [Math.max(p, a), Math.min(q, b)])
+                  .filter(([p, q]) => q > p)
+                  .map(([p, q], j) => (
+                    <rect
+                      key={j}
+                      y={((p - a) / (b - a)) * h}
+                      width={cw - gap}
+                      height={((q - p) / (b - a)) * h}
+                      fill={e.color}
+                    />
+                  ))}
+              </g>
+            ))}
+          </g>
+        );
+      })}
+      <text x={110} y={n * rowH + 30} fontSize={24} fill={MUT}>
+        100 % = booked for all of every working day ({hm(a)}–{hm(b)} shown, time going down)
+      </text>
+    </g>
   );
 }
