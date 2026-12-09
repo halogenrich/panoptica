@@ -456,6 +456,7 @@ addModule({
       'PATCH /api/comparisons/:id': 'Edited a comparison',
       'DELETE /api/comparisons/:id': 'Moved a comparison to the trash',
       'PUT /api/lines/shown': 'Chose the lines of research the Lab page shows',
+      'PUT /api/groups/:id/lines': 'Chose the lines of research a group follows',
       'PUT /api/lines/:id': 'Named a line of research or changed its colour',
       'PUT /api/presets/:id/line': 'Chose which stack continues a line of research',
     },

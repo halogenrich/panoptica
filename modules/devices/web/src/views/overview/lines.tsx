@@ -209,7 +209,8 @@ export function LinesChart({
     ro.observe(el);
     setW(el.clientWidth);
     return () => ro.disconnect();
-  }, [table]);
+    // 0.63: also when the first point comes (the box is not drawn while there is none, so its width was never read)
+  }, [table, points.length > 0]);
   const { by, loose } = useMemo(() => series(lines, points), [lines, points]);
   if (!points.length) return <p className="mut chart-empty">{empty}</p>;
   const pad = { L: 44, R: 16, T: 26, B: 34 },

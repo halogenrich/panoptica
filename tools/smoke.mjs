@@ -2368,6 +2368,103 @@ console.log('The Overview section (0.60)');
   }
 }
 
+console.log('Groups (0.63)');
+{
+  const asAna = async (method, path, body) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: { cookie: anaCookie, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { s: r.status, j: await r.json().catch(() => null) };
+  };
+  const adminId = (await call('GET', '/api/me')).j.id,
+    anaId = (await asAna('GET', '/api/me')).j.id;
+  ok((await asAna('POST', '/api/groups', { name: '', color: '#123456' })).s === 400, 'a group needs a name');
+  const g = (
+    await asAna('POST', '/api/groups', { name: 'Smoke evaporators', color: '#0F8B5F', about: 'Perovskite layer' })
+  ).j;
+  ok(
+    g.id && g.public === false && g.color === '#0f8b5f' && g.me === 'member' && g.members[0]?.owner === true,
+    'anyone creates a group, private by default, and is its first member',
+  );
+  ok(
+    (await call('GET', '/api/groups')).j.groups.some((x) => x.id === g.id),
+    'those who see everything see a private group',
+  );
+  // invitations: any member invites; the person accepts or declines
+  ok(
+    (await asAna('POST', `/api/groups/${g.id}/invite`, { ids: [adminId, adminId] })).j.invited === 1,
+    'a member invites',
+  );
+  ok(
+    db
+      .prepare("SELECT COUNT(*) n FROM notifications WHERE kind='group' AND user_id=? AND text LIKE '%invited you%'")
+      .get(adminId).n === 1,
+    'the person invited is told',
+  );
+  const mine = (await call('GET', '/api/groups')).j.groups.find((x) => x.id === g.id);
+  ok(mine.me === 'invited' && mine.invitedBy, 'and sees the invitation, with who sent it');
+  ok(
+    (await call('POST', `/api/groups/${g.id}/invite`, { ids: [anaId] })).s === 403,
+    'someone only invited cannot invite',
+  );
+  ok(
+    (await asAna('POST', `/api/groups/${g.id}/answer`, { accept: true })).s === 400,
+    'only the person invited answers',
+  );
+  ok((await call('POST', `/api/groups/${g.id}/answer`, { accept: true })).s === 200, 'accepted');
+  ok(
+    db
+      .prepare(
+        "SELECT COUNT(*) n FROM notifications WHERE kind='group' AND user_id=? AND text LIKE '%joined the group%'",
+      )
+      .get(anaId).n === 1,
+    'whoever invited is told',
+  );
+  const page = (await call('GET', '/api/groups/' + g.id)).j;
+  ok(page.members.filter((m) => m.state === 'member').length === 2 && page.full === true, 'the group’s page');
+  // managing: only the owner; handing over; leaving
+  ok(
+    (await call('PATCH', '/api/groups/' + g.id, { name: 'Taken' })).s === 200,
+    'an admin can change a group (never stuck)',
+  );
+  ok(
+    (await asAna('PATCH', '/api/groups/' + g.id, { name: 'Smoke evaporators', public: true })).j.public === true,
+    'the owner makes it public',
+  );
+  ok((await asAna('PATCH', '/api/groups/' + g.id, { owner: 99999 })).s === 400, 'handed over only to a member');
+  ok(
+    (await asAna('DELETE', `/api/groups/${g.id}/members/${anaId}`)).s === 400,
+    'the owner hands the group over before leaving',
+  );
+  ok((await asAna('PATCH', '/api/groups/' + g.id, { owner: adminId })).j.ownerId === adminId, 'handed over');
+  ok((await asAna('DELETE', `/api/groups/${g.id}/members/${anaId}`)).s === 200, 'any member leaves');
+  ok(
+    (await asAna('GET', '/api/groups/' + g.id)).s === 200 &&
+      (await asAna('GET', '/api/groups/' + g.id)).j.full === false,
+    'a public group opens for someone outside it, without private work',
+  );
+  ok((await call('POST', `/api/groups/${g.id}/invite`, { ids: [anaId] })).j.invited === 1, 'invited again');
+  ok((await call('DELETE', `/api/groups/${g.id}/members/${anaId}`)).s === 200, 'the invitation taken back');
+  ok((await asAna('POST', `/api/groups/${g.id}/answer`, { accept: true })).s === 400, 'and can no longer be accepted');
+  // a private group stays out of sight of people outside it
+  const priv = (await call('POST', '/api/groups', { name: 'Smoke private group', color: '#d7263d' })).j;
+  ok(
+    (await asAna('GET', '/api/groups/' + priv.id)).s === 404 &&
+      !(await asAna('GET', '/api/groups')).j.groups.some((x) => x.id === priv.id),
+    'a private group is hidden from people outside it',
+  );
+  ok((await asAna('DELETE', '/api/groups/' + priv.id)).s === 404, 'and cannot be moved to the trash by them');
+  ok((await call('DELETE', '/api/groups/' + priv.id)).j.trash === true, 'moved to the trash by its owner');
+  ok(
+    (await call('GET', '/api/trash')).j.items.some((i) => i.kind === 'group' && i.id === priv.id) &&
+      (await call('POST', `/api/trash/group/${priv.id}/restore`)).s === 200 &&
+      (await call('GET', '/api/groups/' + priv.id)).s === 200,
+    'and comes back from the trash',
+  );
+}
+
 if (DEV) {
   console.log('Lines of research (0.61)');
   const asAna = async (method, path, body) => {
@@ -2528,6 +2625,57 @@ if (DEV) {
     splits[0].after.spread === null && splits[0].after.batches === 0,
     'a new line with nothing measured has no spread',
   );
+  // 0.63: a group follows lines its members pick; members see each other's private batches, others only shared ones
+  {
+    const anaId = (await asAna('GET', '/api/me')).j.id;
+    const grp = (
+      await call('POST', '/api/groups', { name: 'Smoke line group', color: '#1b4f9c', public: true, invite: [anaId] })
+    ).j;
+    let gp = (await call('GET', '/api/groups/' + grp.id)).j.m.devices;
+    ok(
+      gp.followed.length === 0 &&
+        gp.points.length === 0 &&
+        gp.offered.some((l) => l.id === S1) &&
+        gp.offered.some((l) => l.id === P),
+      'a new group follows no line yet, and offers its members’ lines',
+    );
+    ok((await asAna('PUT', `/api/groups/${grp.id}/lines`, { ids: [S1] })).s === 403, 'only members pick its lines');
+    ok((await call('PUT', `/api/groups/${grp.id}/lines`, { ids: [S1, P] })).s === 200, 'a member picks them');
+    gp = (await call('GET', '/api/groups/' + grp.id)).j.m.devices;
+    ok(
+      gp.points.some((x) => x.id === b1.id && x.kind === 'batch' && x.top) &&
+        gp.points.some((x) => x.id === bp.id) &&
+        !gp.points.some((x) => x.id === bn.id) &&
+        gp.batches.some((b) => b.id === bp.id),
+      'its page: the members’ batches in the lines it follows, private ones included for members',
+    );
+    const out = (await asAna('GET', '/api/groups/' + grp.id)).j.m.devices;
+    ok(
+      out.points.some((x) => x.id === b1.id) &&
+        !out.points.some((x) => x.id === bp.id) &&
+        !out.batches.some((b) => b.id === bp.id),
+      'someone outside the public group sees only its shared batches',
+    );
+    ok(
+      (await asAna('GET', '/api/batches/' + bp.id)).s === 404 && (await asAna('GET', '/api/iv/' + bp.set)).s === 404,
+      'and cannot open a member’s private batch or measurement',
+    );
+    ok((await asAna('POST', `/api/groups/${grp.id}/answer`, { accept: true })).s === 200, 'once a member');
+    ok(
+      (await asAna('GET', '/api/groups/' + grp.id)).j.m.devices.points.some((x) => x.id === bp.id) &&
+        (await asAna('GET', '/api/batches/' + bp.id)).s === 200 &&
+        (await asAna('GET', '/api/iv/' + bp.set)).s === 200 &&
+        (await asAna('GET', `/api/batches/${bp.id}/iv`)).j.some((x) => x.id === bp.set),
+      'the other members’ private batches and measurements open, for the slides',
+    );
+    ok((await asAna('PATCH', '/api/batches/' + bp.id, { name: 'Taken' })).s === 404, 'to read only');
+    ok(
+      (await call('GET', '/api/groups')).j.groups.find((x) => x.id === grp.id)?.m?.devices?.lab,
+      'a group’s card carries what its members did in the last 30 days',
+    );
+    await call('DELETE', `/api/groups/${grp.id}/members/${anaId}`);
+    ok((await asAna('GET', '/api/batches/' + bp.id)).s === 404, 'out of the group, private work closes again');
+  }
   // 0.61.2: the lines as the lab screen's fourth screen, picked in Display mode; shared batches only
   console.log('Lines on the lab screen; a pixel left out from the drawing (0.61.2)');
   ok((await asAna('GET', '/api/lines/screen')).s === 403, 'only admins list the lines for the screen');

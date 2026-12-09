@@ -13,6 +13,7 @@ import Palette, { type Cmd } from './views/Palette';
 import Inventory from './views/Inventory';
 import Calendar from './views/Calendar';
 import { LabManager, LabOverview, Progress, Students, seesAll } from './views/Overview';
+import { Groups } from './views/Groups';
 import Users from './views/Users';
 import Help from './views/Help';
 import Trash from './views/Trash';
@@ -64,13 +65,15 @@ const SPECIAL: Record<string, string> = {
   progress: 'My progress',
   // 0.62: Lab manager replaces Equipment use (its key `equse` before)
   manager: 'Lab manager',
+  // 0.63
+  groups: 'Groups',
   labscreen: 'Display mode',
   users: 'Admin settings',
   trash: 'Trash',
   help: 'Help',
   profile: 'Profile',
 };
-const OVERVIEW_KEYS = new Set(['dash', 'students', 'progress', 'manager', 'labscreen']);
+const OVERVIEW_KEYS = new Set(['dash', 'students', 'progress', 'groups', 'manager', 'labscreen']);
 type MenuGroup = { group: string; tab?: string; pages: Page[]; bottom?: boolean };
 /** The side menu from the core and the installed modules, in the modules' order; phone tabs are the groups that ask for one. */
 function menuOf(mods: typeof MODULES): MenuGroup[] {
@@ -118,6 +121,8 @@ export default function Shell({ me, onLogout, onPhone }: { me: Me; onLogout: () 
     { key: 'dash', label: 'Lab' },
     ...(seesAll(me) || (me.supervises ?? 0) > 0 ? [{ key: 'students', label: 'Students' }] : []),
     { key: 'progress', label: 'My progress' },
+    // 0.63: everyone; each sees their groups and the public ones (those who see everything, all of them)
+    { key: 'groups', label: 'Groups' },
     ...(seesAll(me) ? [{ key: 'manager', label: 'Lab manager' }] : []),
     // the view itself, as on the TV (0.60.1, Richard); its settings are Admin settings › Display mode
     { key: 'labscreen', label: 'Display mode' },
@@ -275,6 +280,8 @@ export default function Shell({ me, onLogout, onPhone }: { me: Me; onLogout: () 
       }
       case 'manager':
         return <LabManager open={go} parts={parts} />;
+      case 'groups':
+        return <Groups id={ids.groups ?? null} parts={parts} open={go} />;
       case 'users':
         return <Users meId={me.id} />;
       case 'help':

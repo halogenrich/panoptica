@@ -1,5 +1,5 @@
 import { db, type OverviewPart, type Period } from '@psc/server/api';
-import { batchKey, dayOf, groupDevices, median, onePerBatch, personLines } from './lines.js';
+import { batchKey, dayOf, groupDevices, groupLines, median, onePerBatch, personLines } from './lines.js';
 
 /**
  * The Electronic Devices module's part of the Overview (0.42): batches started, finished and running, measurements and the cells
@@ -230,4 +230,4 @@ function person(uid: number) {
   };
 }
 
-export const devicesOverview: OverviewPart = { period, person };
+export const devicesOverview: OverviewPart = { period, person, group: groupLines };

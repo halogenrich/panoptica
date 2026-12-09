@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { BatchIn, BatchPatch, VariantsIn } from '@psc/devices/schema';
 import { CORE_VERSION } from '@psc/devices';
-import { canSee, db, substances, type User } from '@psc/server/api';
+import { canSee, db, shareGroup, substances, type User } from '@psc/server/api';
 import { lockOf, lockText, markDone, UNLOCK_DAYS } from './batchlock.js';
 import { giveBackForBatch, takeForBatch } from './takes.js';
 
@@ -20,7 +20,8 @@ const batchOf = (req: any, reply: any, edit = false) => {
     .get(+req.params.id) as any;
   const u = req.user as User,
     editable = b && (b.owner_id === u.id || u.role === 'admin');
-  if (!b || !(editable || b.visibility === 'shared')) {
+  // 0.63: the other members of a group the owner is in read it (the group's page lists their private batches); only read
+  if (!b || !(editable || b.visibility === 'shared' || (!edit && shareGroup(u.id, b.owner_id)))) {
     reply.code(404).send({ error: 'not found' });
     return null;
   }

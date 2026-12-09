@@ -32,6 +32,7 @@ import { items, licenceStart, moduleNames, modules, skippedModules } from './mod
 import { hasSetupCode, licenceState, noRoom, registerLicence, setupInstall } from './licence.js';
 import { registerEquipment } from './equipment.js';
 import { registerDashboard, studentsOf } from './dashboard.js';
+import { registerGroups } from './groups.js';
 import { registerSecurity, tokenHash, Limiter, weakPassword } from './security.js';
 import { registerAudit, audit, ipOf, verifyAudit } from './audit.js';
 import { oldNodeNotice, registerUpdates } from './updates.js';
@@ -487,6 +488,7 @@ registerCalendar(app, auth, bad);
 for (const m of modules()) m.register?.(app, auth, bad);
 startTrash();
 registerDashboard(app, auth);
+registerGroups(app, auth, bad);
 
 // ---- substances (0.44: chemicals.ts): made from the containers, edited by people with the Inventory tag ----
 registerChemicals(app, auth, bad);

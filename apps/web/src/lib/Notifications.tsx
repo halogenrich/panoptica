@@ -15,7 +15,8 @@ export type Note = {
     | 'runs'
     | 'access'
     | 'hours'
-    | 'inventory';
+    | 'inventory'
+    | 'group';
   text: string;
   link: { view: string; id: number };
   actor: string;
@@ -33,6 +34,7 @@ const ICON: Record<string, string> = {
   access: '＋',
   hours: '◐',
   inventory: '⧉',
+  group: '◎',
 };
 const ago = (iso: string) => {
   const s = (Date.now() - new Date(iso.replace(' ', 'T') + 'Z').getTime()) / 1000;

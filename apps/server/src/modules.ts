@@ -114,6 +114,15 @@ export type Period = {
 export type OverviewPart = {
   period(p: Period): { people: Record<number, Record<string, unknown>>; [k: string]: unknown };
   person(userId: number): Record<string, unknown>;
+  /** its part of a group's page (0.63): `full` when the viewer sees the members' private work (a member, or someone who sees all) */
+  group?(g: GroupScope): Record<string, unknown>;
+};
+/** A group's page as a module's part reads it (0.63): the members (accepted), who is looking, and whether private work shows. */
+export type GroupScope = {
+  id: number;
+  members: number[];
+  viewer: { id: number; role: string; manager?: boolean; professor?: boolean; all?: boolean };
+  full: boolean;
 };
 
 /** What the lab screen's settings tell a module's part (0.61.2): the screens shown, the lines an admin picked for the fourth. */

@@ -4,6 +4,7 @@ import { minutesOf, workDayOf } from '@psc/core';
 import { lab } from './lab.js';
 import { measuring, modules, subject } from './modules.js';
 import { withSubjects } from './calendar.js';
+import { shareGroup } from './groups.js';
 
 /**
  * Overview: what a person, a supervisor's students or the lab did in a week or a month, in one request. The core counts people,
@@ -93,9 +94,10 @@ export const studentsOf = (u: { id: number; name: string }) =>
 const mayOpen = (u: any, id: number) => seesAll(u) || id === u.id || studentsOf(u).includes(id);
 /**
  * 0.61.1: what a progress page lists opens for whoever may open that page. A supervisor or Lab manager saw a student's private
- * measurement on the page, but its curves were refused, so the slide's J–V curve and box plot could not be drawn.
+ * measurement on the page, but its curves were refused, so the slide's J–V curve and box plot could not be drawn. 0.63: also for
+ * the other members of a group both are in (Richard: members see each other's private work on the group's page).
  */
-export const mayOpenProgress = (u: any, ownerId: number) => mayOpen(u, ownerId);
+export const mayOpenProgress = (u: any, ownerId: number) => mayOpen(u, ownerId) || shareGroup(u.id, ownerId);
 
 export function registerDashboard(app: FastifyInstance, auth: (need?: any) => any) {
   /** The people a scope covers, or null for the whole lab; undefined when the viewer may not open it. */

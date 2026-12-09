@@ -600,6 +600,25 @@ CREATE TABLE IF NOT EXISTS equipment_off(id INTEGER PRIMARY KEY, equipment_id IN
       add(db, 'equipment', 'capacity', 'INTEGER NOT NULL DEFAULT 1');
     },
   },
+  {
+    id: 49,
+    owner: 'core',
+    name: 'groups: people who work and present together, and who is in each (0.63)',
+    up: (db) => {
+      // a group is a record like the others (owner, visibility, the trash): 'shared' is a public group. Members are 'invited'
+      // until they accept; declining removes the row. `lab_groups`: GROUPS is an SQL keyword.
+      db.exec(`
+CREATE TABLE IF NOT EXISTS lab_groups(
+  id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','shared')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS group_members(
+  group_id INTEGER NOT NULL REFERENCES lab_groups(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  state TEXT NOT NULL DEFAULT 'invited' CHECK(state IN ('invited','member')), invited_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(group_id, user_id));
+CREATE INDEX IF NOT EXISTS group_members_user ON group_members(user_id);`);
+    },
+  },
 ];
 
 /**
